@@ -12,8 +12,8 @@
 
       <section>
         <h2>Schedule</h2>
-        <label class="inline"><input type="checkbox" id="enabled" /> Enabled</label>
-        <label>
+        <label class="inline" title="Enable or stop scheduled requests. Manual Ping now still works when disabled."><input type="checkbox" id="enabled" /> Enabled</label>
+        <label title="How often the extension sends a scheduled request.">
           Ping interval
           <select id="interval">
             <option value="1">1 min</option>
@@ -24,52 +24,53 @@
             <option value="60">60 min</option>
           </select>
         </label>
-        <label>
+        <label title="Stop scheduled requests after this many hours. Zero disables the deadline; maximum 12 hours. This does not log you out.">
           Stop after (hours, 0 = never, max 12)
           <input type="number" id="stopAfterHours" min="0" max="12" step="0.5" />
         </label>
-        <p id="deadline"></p>
+        <p id="deadline" title="Time remaining until scheduled requests stop."></p>
         <div class="row">
-          <button id="pingNow" type="button">Ping now</button>
-          <button id="saveSettings" type="button">Save settings</button>
-          <button id="logout" type="button">Log out</button>
+          <button id="pingNow" type="button" title="Send one request now, even when scheduled requests are disabled.">Ping now</button>
+          <button id="saveSettings" type="button" title="Save tenant and endpoint settings and restart the stop-after window.">Save settings</button>
+          <button id="logout" type="button" title="Open the configured Okta sign-out page in a new tab. Sign-out is not confirmed automatically.">Log out</button>
+          <button id="kill" type="button" title="Stop requests and clear extension settings and logs. This does not log you out.">Kill</button>
         </div>
       </section>
 
       <section>
         <h2>Tenant</h2>
-        <label>
+        <label title="Your Okta tenant hostname, such as example.okta.com.">
           Okta host
           <input type="text" id="host" placeholder="choicehotels.okta.com" spellcheck="false" />
         </label>
-        <label>
+        <label title="Public OAuth client ID registered with your Okta tenant.">
           Client ID (public)
           <input type="text" id="clientId" spellcheck="false" />
         </label>
       </section>
 
       <details>
-        <summary>Endpoint</summary>
-        <label>
+        <summary title="Show advanced endpoint and authorization settings.">Endpoint</summary>
+        <label title="Choose silent authorization or a dashboard page fetch. A dashboard fetch does not reliably detect sign-in.">
           Keepalive mode
           <select id="mode">
             <option value="authorize" selected>Silent authorize (prompt=none)</option>
             <option value="dashboard">Dashboard page fetch</option>
           </select>
         </label>
-        <label>
+        <label title="Path to the tenant's OAuth authorization endpoint.">
           Authorize path
           <input type="text" id="authorizePath" spellcheck="false" />
         </label>
-        <label>
+        <label title="Registered OAuth callback URL. Leave blank for the tenant's default dashboard callback.">
           Redirect URI (blank = auto)
           <input type="text" id="redirectUri" spellcheck="false" />
         </label>
-        <label>
+        <label title="Space-separated OAuth scopes requested during silent authorization.">
           Scope
           <input type="text" id="scope" spellcheck="false" />
         </label>
-        <label>
+        <label title="Path opened on the configured tenant when you choose Log out.">
           Log out path
           <input type="text" id="logoutPath" spellcheck="false" />
         </label>
@@ -77,10 +78,10 @@
 
       <section>
         <h2>Log</h2>
-        <p id="lastPing"></p>
-        <pre id="log"></pre>
+        <p id="lastPing" title="Result of the most recent request; this is not a live sign-in indicator."></p>
+        <pre id="log" title="Recent diagnostic events. Review for sensitive information before sharing."></pre>
         <div class="row">
-          <button id="clearLog" type="button">Clear log</button>
+          <button id="clearLog" type="button" title="Remove saved diagnostic log entries.">Clear log</button>
         </div>
       </section>
     </main>

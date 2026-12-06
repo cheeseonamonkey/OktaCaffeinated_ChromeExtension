@@ -11,6 +11,7 @@ const stopAfterHoursEl = document.getElementById("stopAfterHours");
 const saveButton = document.getElementById("saveSettings");
 const pingButton = document.getElementById("pingNow");
 const logoutButton = document.getElementById("logout");
+const killButton = document.getElementById("kill");
 const statusEl = document.getElementById("status");
 const deadlineEl = document.getElementById("deadline");
 const lastPingEl = document.getElementById("lastPing");
@@ -38,9 +39,11 @@ function describeDeadline(state) {
   }
   if (!state.stopAfterHours) return "No auto-stop deadline.";
   if (!state.deadlineAt) return `Auto-stop after ${state.stopAfterHours}h — window starts on next ping/schedule.`;
-  const leftMs = state.deadlineAt - Date.now();
-  const left = leftMs > 0 ? `in ${Math.floor(leftMs / 3600000)}h ${Math.floor((leftMs % 3600000) / 60000)}m` : "now";
-  return `Auto-stop ${left} (at ${new Date(state.deadlineAt).toLocaleString()}).`;
+  const seconds = Math.max(0, Math.ceil((state.deadlineAt - Date.now()) / 1000));
+  const hours = Math.floor(seconds / 3600);
+  const minutes = Math.floor((seconds % 3600) / 60);
+  const remainingSeconds = seconds % 60;
+  return `Auto-stop in ${hours}h ${String(minutes).padStart(2, "0")}m ${String(remainingSeconds).padStart(2, "0")}s (at ${new Date(state.deadlineAt).toLocaleString()}).`;
 }
 
 function describeLastPing(lastPing) {
@@ -79,6 +82,7 @@ function renderLog(log) {
     logEl.append(span, document.createTextNode("\n"));
   }
 }
+let deadlineState = null;
 
 async function refresh() {
   const state = await chrome.runtime.sendMessage({ type: "getState" });
@@ -94,7 +98,8 @@ async function refresh() {
   setField(scopeEl, state.scope);
   setField(logoutPathEl, state.logoutPath ?? "/login/signout");
   setField(stopAfterHoursEl, String(state.stopAfterHours));
-  deadlineEl.textContent = describeDeadline(state);
+  deadlineState = state;
+  deadlineEl.textContent = describeDeadline(deadlineState);
   lastPingEl.textContent = describeLastPing(state.lastPing);
   lastPingEl.classList.toggle("error", Boolean(state.lastPing && (state.lastPing.error || state.lastPing.outcome === "error" || (state.lastPing.errorParam && state.lastPing.errorParam !== "login_required"))));
   renderLog(state.log);
@@ -151,6 +156,21 @@ clearLogButton.addEventListener("click", async () => {
   await refresh();
 });
 
+killButton.addEventListener("click", async () => {
+  if (!confirm("Stop all requests and clear this extension's settings and logs? This does not log you out.")) return;
+  killButton.disabled = true;
+  try {
+    const result = await chrome.runtime.sendMessage({ type: "kill" });
+    if (!result?.ok) throw new Error(result?.error || "Unable to stop extension");
+    await refresh();
+    setStatus("Stopped and cleared. Enable to start again.");
+  } catch (err) {
+    setStatus(`Kill failed: ${err.message}`, true);
+  } finally {
+    killButton.disabled = false;
+  }
+});
+
 logoutButton.addEventListener("click", async () => {
   logoutButton.disabled = true;
   setStatus("Opening Okta sign-out page...");
@@ -188,5 +208,9 @@ pingButton.addEventListener("click", async () => {
 chrome.storage.onChanged.addListener((changes, area) => {
   if (area === "local") refresh();
 });
+
+setInterval(() => {
+  if (deadlineState) deadlineEl.textContent = describeDeadline(deadlineState);
+}, 1000);
 
 refresh();

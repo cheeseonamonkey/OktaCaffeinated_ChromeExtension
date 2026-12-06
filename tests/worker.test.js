@@ -38,11 +38,13 @@ function makeWorker({ seed = {}, behavior = okBehavior } = {}) {
         },
         set: async (obj) => { for (const [k, v] of Object.entries(obj)) store.set(k, v); },
         remove: async (k) => { store.delete(k); },
+        clear: async () => { store.clear(); },
       },
       onChanged: { addListener: (fn) => { listeners.storageChanged = fn; } },
     },
     alarms: {
       clear: async (name) => { alarms.delete(name); },
+      clearAll: async () => { alarms.clear(); },
       create: (name, opts) => { alarms.set(name, opts); },
       onAlarm: { addListener: (fn) => { listeners.alarm = fn; } },
     },
@@ -258,4 +260,33 @@ test("reading state does not generate more log entries", async () => {
   await w.msg({ type: "getState" });
   await w.flush();
   assert.equal(w.logEntries().length, 0);
+});
+
+test("kill clears settings and alarms, and blocks subsequent requests", async () => {
+  const w = makeWorker({ seed: { enabled: true, host: "example.okta.com" } });
+  await w.listeners.installed({ reason: "install" });
+  const result = await w.msg({ type: "kill" });
+  await w.flush();
+  assert.equal(result.ok, true);
+  assert.equal(w.alarms.size, 0);
+  assert.deepEqual([...w.store.entries()].sort(), [["enabled", false], ["killed", true]]);
+  await w.msg({ type: "pingNow" });
+  assert.equal(w.fetchCalls.length, 0);
+});
+
+test("kill aborts an in-flight request before clearing storage", async () => {
+  let started;
+  const ready = new Promise((resolve) => { started = resolve; });
+  const w = makeWorker({ seed: { enabled: true, mode: "dashboard" }, behavior: (_url, options) =>
+    new Promise((_resolve, reject) => {
+      options.signal.addEventListener("abort", () => reject(new Error("aborted")), { once: true });
+      started();
+    }),
+  });
+  const ping = w.msg({ type: "pingNow" });
+  await ready;
+  const result = await w.msg({ type: "kill" });
+  await ping;
+  assert.equal(result.ok, true);
+  assert.deepEqual([...w.store.entries()].sort(), [["enabled", false], ["killed", true]]);
 });

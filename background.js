@@ -1,10 +1,8 @@
-// Okta Caffeinated — MV3 service worker (v0.5.1).
+// Okta Caffeinated — MV3 service worker (v0.5.2).
 //
-// Keeps an Okta IdP session from idling out by periodically performing
-// a silent OIDC authorize (prompt=none, default mode) or a dashboard
-// page fetch (mode=dashboard). One IdP session per tenant host backs
-// SSO for all apps of that tenant, so keeping it alive covers all of
-// that tenant's apps; per-app token/session lifetimes still apply.
+// Attempts to keep an Okta IdP session active using silent authorization
+// or a dashboard fetch. Whether requests reset the idle timer depends
+// on the tenant's policy; application sessions remain independent.
 // No content scripts: this worker sleeps between alarms (low memory).
 //
 // Defaults target choicehotels.okta.com; host/client/endpoint/scope
@@ -23,12 +21,9 @@
 // client id. It is not a secret and no tokens/codes are stored.
 //
 // Icon states (action icon, from lastPing):
-//   idle   — blank/faint cup: no ping yet, signed out, logged out via
-//            the Log out button, login page, or deadline reached.
-//   active — deep-blue translucent rounded background, white cup and
-//            lowercase "okta": last ping renewed/fetched (signed in).
-//   red    — red cup: last ping genuinely failed (fetch exception or
-//            an OAuth error other than login_required).
+//   idle   — no successful recent ping or a sign-out page was opened.
+//   active — the last ping returned an authorization code or a page.
+//   red    — the last ping failed.
 //
 // Logging: mirrored to the service-worker console and a 200-entry
 // ring buffer in chrome.storage.local "log" (popup tail, errors in
@@ -58,10 +53,19 @@ const DEFAULTS = {
 const SETTING_KEYS = [
   "enabled", "intervalMinutes", "host", "clientId", "mode",
   "authorizePath", "redirectUri", "scope", "logoutPath", "stopAfterHours",
-  "startedAt", "deadlineReachedAt", "lastPing", "log",
+  "startedAt", "deadlineReachedAt", "lastPing", "log", "killed",
 ];
 
 let logQueue = Promise.resolve();
+let killed = false;
+const pending = new Set();
+const controllers = new Set();
+
+function track(promise) {
+  pending.add(promise);
+  promise.finally(() => pending.delete(promise)).catch(() => {});
+  return promise;
+}
 
 async function writeLogEntry(entry) {
   const line = "[" + new Date(entry.at).toISOString() + "] [OktaCaffeinated] " + entry.level + " " + entry.event;
@@ -158,6 +162,7 @@ async function getState() {
   const startedAt = typeof stored.startedAt === "number" ? stored.startedAt : null;
   const logoutPath = withLeadingSlash(withDefault(stored.logoutPath, DEFAULTS.logoutPath));
   return {
+    killed: stored.killed === true,
     enabled: stored.enabled ?? DEFAULTS.enabled,
     intervalMinutes: clampInterval(stored.intervalMinutes ?? DEFAULTS.intervalMinutes),
     host,
@@ -277,6 +282,7 @@ async function buildSilentAuthUrl(state) {
 async function ping(trigger = "manual") {
   const startedAt = Date.now();
   const state = await getState();
+  if (killed || state.killed || (trigger !== "manual" && !state.enabled)) return null;
 
   if (trigger !== "manual" && state.deadlineAt && Date.now() >= state.deadlineAt) {
     await stopAtDeadline(trigger);
@@ -316,12 +322,14 @@ async function ping(trigger = "manual") {
           },
     });
     const c = new AbortController();
+    if (killed) return null;
+    controllers.add(c);
     const t = setTimeout(() => c.abort(), 15000);
-    let r;
+    let r, body;
     try {
       r = await fetch(url, { credentials: "include", redirect: "follow", signal: c.signal, headers: { Accept: "text/html" } });
-    } finally { clearTimeout(t); }
-    const body = await r.text();
+      body = await r.text();
+    } finally { clearTimeout(t); controllers.delete(c); }
     let finalPath = null;
     let outcome = "unknown";
     let errorParam = null;
@@ -348,6 +356,7 @@ async function ping(trigger = "manual") {
     lastPing = { at: startedAt, ok: false, status: null, outcome: "error", errorParam: null, finalPath: null, queryKeys: [], bytes: null, error: message };
     await appendLog("error", "ping.error", { trigger, mode: state.mode, host: state.host, durationMs: Date.now() - startedAt, name: err && err.name ? err.name : null, message });
   }
+  if (killed) return null;
   await chrome.storage.local.set({ lastPing });
   await updateActionIcon(lastPing);
   return lastPing;
@@ -369,7 +378,19 @@ async function openLogout() {
   return { ok: true, url: state.logoutUrl };
 }
 
-chrome.runtime.onInstalled.addListener(async (details) => {
+async function kill() {
+  killed = true;
+  for (const controller of controllers) controller.abort();
+  await Promise.allSettled([...pending]);
+  await logQueue;
+  await chrome.alarms.clearAll();
+  await chrome.storage.local.clear();
+  await chrome.storage.local.set({ enabled: false, killed: true });
+  await chrome.action.setIcon({ path: ICON_PATHS_IDLE });
+}
+
+chrome.runtime.onInstalled.addListener((details) => track((async () => {
+  if ((await chrome.storage.local.get("killed")).killed) return;
   await appendLog("info", "install.start", { reason: details ? details.reason : null, previousVersion: details ? details.previousVersion ?? null : null });
   const stored = await chrome.storage.local.get(SETTING_KEYS);
   const init = {};
@@ -380,50 +401,63 @@ chrome.runtime.onInstalled.addListener(async (details) => {
   await schedule("installed");
   await updateActionIcon((await getState()).lastPing);
   await appendLog("info", "install.done", { initKeys: Object.keys(init) });
-});
+})()));
 
-chrome.runtime.onStartup.addListener(async () => {
+chrome.runtime.onStartup.addListener(() => track((async () => {
+  if ((await chrome.storage.local.get("killed")).killed) return;
   await appendLog("info", "startup", {});
   await schedule("startup");
   await updateActionIcon((await getState()).lastPing);
-});
+})()));
 
 chrome.alarms.onAlarm.addListener((alarm) => {
-  appendLog("info", "alarm.fired", { name: alarm.name, scheduledTime: alarm.scheduledTime ?? null });
-  if (alarm.name === DEADLINE_ALARM_NAME) {
-    stopAtDeadline("alarm");
-  } else if (alarm.name === ALARM_NAME) {
-    ping("alarm");
-  }
+  if (killed) return;
+  const task = (async () => {
+    await appendLog("info", "alarm.fired", { name: alarm.name, scheduledTime: alarm.scheduledTime ?? null });
+    if (alarm.name === DEADLINE_ALARM_NAME) {
+      const state = await getState();
+      if (state.enabled && state.deadlineAt && Date.now() >= state.deadlineAt) await stopAtDeadline("alarm");
+    }
+    else if (alarm.name === ALARM_NAME) await ping("alarm");
+  })();
+  track(task);
 });
 
 chrome.storage.onChanged.addListener((changes, area) => {
   const keys = Object.keys(changes);
+  if (killed) {
+    if (area === "local" && changes.enabled?.newValue === true) killed = false;
+    else return;
+  }
   if (area !== "local" || keys.every((k) => k === "log")) return;
   appendLog("info", "storage.changed", { area, keys });
   if ("enabled" in changes || "intervalMinutes" in changes || "stopAfterHours" in changes) {
     if (("enabled" in changes && changes.enabled.newValue === true) || "stopAfterHours" in changes) {
-      chrome.storage.local.set({ startedAt: null, deadlineReachedAt: null }).then(() => schedule("storage"));
+      track(chrome.storage.local.set({ startedAt: null, deadlineReachedAt: null, ...(changes.enabled?.newValue === true ? { killed: false } : {}) }).then(() => schedule("storage")));
       return;
     }
-    schedule("storage");
+    track(schedule("storage"));
   } else if (keys.some((k) => ["host", "clientId", "mode", "authorizePath", "redirectUri", "scope", "logoutPath"].includes(k))) {
-    schedule("storage");
+    track(schedule("storage"));
   }
 });
 
 chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
-  if (message?.type !== "getState") appendLog("info", "message.received", { type: message?.type ?? null });
+  if (message?.type === "kill") {
+    kill().then(() => sendResponse({ ok: true }), (error) => sendResponse({ ok: false, error: String(error) }));
+    return true;
+  }
+  if (message?.type !== "getState" && !killed) appendLog("info", "message.received", { type: message?.type ?? null });
   if (message && message.type === "getState") {
     getState().then(sendResponse);
     return true;
   }
   if (message && message.type === "pingNow") {
-    ping("manual").then((lastPing) => getState().then((state) => sendResponse({ ...state, lastPing })));
+    track(ping("manual")).then((lastPing) => getState().then((state) => sendResponse({ ...state, lastPing })));
     return true;
   }
   if (message && message.type === "openLogout") {
-    openLogout().then(sendResponse);
+    track(openLogout()).then(sendResponse);
     return true;
   }
   return false;

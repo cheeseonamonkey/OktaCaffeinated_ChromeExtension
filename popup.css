@@ -135,3 +135,25 @@ button:disabled {
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
   font-size: 10px;
 }
+
+body { width: 300px; padding: 10px; }
+section, details { margin-top: 10px; padding-top: 9px; }
+label { margin-bottom: 7px; }
+.row { flex-wrap: wrap; margin-top: 7px; }
+button { padding: 4px 8px; }
+
+@media (prefers-color-scheme: dark) {
+  body { color-scheme: dark; color: #eee; background: #202124; }
+  h2, details summary { color: #b9bdc3; }
+  section, details { border-color: #484b50; }
+  label, .status, #deadline, #lastPing { color: #ddd; }
+  label input[type="text"], label input[type="number"], label select {
+    color: #eee; background: #303134; border-color: #666;
+  }
+  button { color: #eee; background: #383a3e; border-color: #666; }
+  button:hover, #pingNow:hover { background: #50545a; }
+  #pingNow { background: #345d9b; border-color: #547cb8; }
+  #log { color: #ddd; background: #292b2e; border-color: #484b50; }
+  #lastPing.error, .status.error, .level-error { color: #ff8d96; }
+  .level-warn { color: #f1c36a; }
+}
