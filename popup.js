@@ -50,7 +50,7 @@ function describeLastPing(lastPing) {
   if (lastPing.outcome === "renewed") {
     return `Last ping ${when}: silent auth renewed (code discarded), HTTP ${lastPing.status}, ${lastPing.bytes} bytes, path ${lastPing.finalPath}`;
   }
-  if (lastPing.outcome === "signed_out") return `Last ping ${when}: logged out via Log out button.`;
+  if (lastPing.outcome === "logout_opened") return `Log out page opened at ${when}; sign-out is not confirmed.`;
   if (lastPing.outcome === "deadline_reached") return `Last ping ${when}: auto-stop deadline reached — pinging stopped.`;
   if (lastPing.outcome === "login_required") {
     return `Last ping ${when}: not signed in (login_required), HTTP ${lastPing.status}, path ${lastPing.finalPath}`;
@@ -90,7 +90,7 @@ async function refresh() {
   setField(clientIdEl, state.clientId);
   setField(modeEl, state.mode);
   setField(authorizePathEl, state.authorizePath);
-  redirectUriEl.value = state.redirectUri && state.redirectUri !== `${state.oktaOrigin}/enduser/callback` ? state.redirectUri : "";
+  setField(redirectUriEl, state.redirectUri && state.redirectUri !== `${state.oktaOrigin}/enduser/callback` ? state.redirectUri : "");
   setField(scopeEl, state.scope);
   setField(logoutPathEl, state.logoutPath ?? "/login/signout");
   setField(stopAfterHoursEl, String(state.stopAfterHours));

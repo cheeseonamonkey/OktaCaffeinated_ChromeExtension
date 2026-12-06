@@ -1,0 +1,23 @@
+name: Test and package
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm test
+      - name: Package extension
+        run: zip -r okta-caffeinated.zip manifest.json background.js popup.html popup.js popup.css icons
+      - uses: actions/upload-artifact@v4
+        with:
+          name: okta-caffeinated
+          path: okta-caffeinated.zip
+          if-no-files-found: error

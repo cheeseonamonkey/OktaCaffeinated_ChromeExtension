@@ -100,11 +100,11 @@ test("fresh install defaults to Choice Hotels, 3h deadline, idle then active ico
   assert.strictEqual(w.lastIcon128(), "icons/icon-active128.png");
 });
 
-test("update migration: stored stopAfterHours 0 becomes 3, stored 8 is kept", async () => {
+test("updates preserve chosen stop-after duration", async () => {
   const a = makeWorker({ seed: { stopAfterHours: 0 } });
   await a.listeners.installed({ reason: "update", previousVersion: "0.4.1" });
   await a.flush();
-  assert.strictEqual(a.store.get("stopAfterHours"), 3);
+  assert.strictEqual(a.store.get("stopAfterHours"), 0);
   const b = makeWorker({ seed: { stopAfterHours: 8 } });
   await b.listeners.installed({ reason: "update", previousVersion: "0.4.1" });
   await b.flush();
@@ -240,7 +240,7 @@ test("log ring buffer caps at 200 entries keeping newest", async () => {
   assert.ok(log.some((e) => e.event === "startup"));
 });
 
-test("logout opens configured sign-out URL, sets signed_out and idle icon", async () => {
+test("logout opens configured sign-out URL without asserting logout succeeded", async () => {
   const w = makeWorker({ seed: { host: "example.okta.com", logoutPath: "/custom/logout" } });
   const resp = await w.msg({ type: "openLogout" });
   await w.flush();
@@ -248,7 +248,14 @@ test("logout opens configured sign-out URL, sets signed_out and idle icon", asyn
   assert.strictEqual(resp.url, "https://example.okta.com/custom/logout");
   assert.strictEqual(w.tabsCreated.length, 1);
   assert.strictEqual(w.tabsCreated[0].url, "https://example.okta.com/custom/logout");
-  assert.strictEqual(w.store.get("lastPing").outcome, "signed_out");
+  assert.strictEqual(w.store.get("lastPing").outcome, "logout_opened");
   assert.strictEqual(w.lastIcon128(), "icons/icon-idle128.png");
   assert.ok(w.events().includes("logout.opened"));
+});
+
+test("reading state does not generate more log entries", async () => {
+  const w = makeWorker();
+  await w.msg({ type: "getState" });
+  await w.flush();
+  assert.equal(w.logEntries().length, 0);
 });

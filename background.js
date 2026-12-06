@@ -362,7 +362,7 @@ async function openLogout() {
     await appendLog("error", "logout.failed", { host: state.host, url: state.logoutUrl, message });
     return { ok: false, error: message, url: state.logoutUrl };
   }
-  const lastPing = { at: Date.now(), ok: true, status: null, outcome: "signed_out", errorParam: null, finalPath: null, queryKeys: [], bytes: null, error: null };
+  const lastPing = { at: Date.now(), ok: true, status: null, outcome: "logout_opened", errorParam: null, finalPath: null, queryKeys: [], bytes: null, error: null };
   await chrome.storage.local.set({ lastPing });
   await updateActionIcon(lastPing);
   await appendLog("info", "logout.opened", { host: state.host, url: state.logoutUrl });
@@ -376,7 +376,6 @@ chrome.runtime.onInstalled.addListener(async (details) => {
   for (const key of Object.keys(DEFAULTS)) {
     if (stored[key] === undefined) init[key] = DEFAULTS[key];
   }
-  if (details && details.reason === "update" && stored.stopAfterHours === 0) init.stopAfterHours = 3;
   if (Object.keys(init).length) await chrome.storage.local.set(init);
   await schedule("installed");
   await updateActionIcon((await getState()).lastPing);
@@ -403,7 +402,7 @@ chrome.storage.onChanged.addListener((changes, area) => {
   if (area !== "local" || keys.every((k) => k === "log")) return;
   appendLog("info", "storage.changed", { area, keys });
   if ("enabled" in changes || "intervalMinutes" in changes || "stopAfterHours" in changes) {
-    if ("enabled" in changes || "stopAfterHours" in changes) {
+    if (("enabled" in changes && changes.enabled.newValue === true) || "stopAfterHours" in changes) {
       chrome.storage.local.set({ startedAt: null, deadlineReachedAt: null }).then(() => schedule("storage"));
       return;
     }
@@ -414,7 +413,7 @@ chrome.storage.onChanged.addListener((changes, area) => {
 });
 
 chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
-  appendLog("info", "message.received", { type: (message && message.type) || null });
+  if (message?.type !== "getState") appendLog("info", "message.received", { type: message?.type ?? null });
   if (message && message.type === "getState") {
     getState().then(sendResponse);
     return true;
