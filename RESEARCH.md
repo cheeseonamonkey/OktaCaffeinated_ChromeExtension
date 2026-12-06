@@ -68,3 +68,31 @@ time, set a long MFA lifetime, and enable persistent cookies.
 - developer.okta.com — Configure sign-on policies (archive); Understand sessions after OIE upgrade (`/sessions/me` deprecated)
 - support.okta.com — Global session cookies persist across browser sessions; Configure "Remember Device" prompt period; Admin Console session lifetime
 - chromewebstore / GitHub — Session Alive, Long Live the Session, snytkine/staying_alive
+
+## 5. Update — Choice Hotels tenant + "refresh token?" (2026-12-06)
+
+User data: origin `choicehotels.okta.com`; "Keep me signed in" /
+remember-device checkboxes make no observable difference either way
+(persistent cookie likely not enabled, or lifetime dominates); idle
+duration unknown, but the 2FA timer is observed slightly longer than
+the session timer — so idle-session expiry is the frequent pain.
+
+Unauthenticated probe: `GET /` -> 302 `/app/UserHome?...`;
+`GET /app/UserHome` -> 200 SPA shell (6,334 bytes, rate-limit header
+60); `GET /api/v1/sessions/me` -> 404 on this tenant (deprecated, do
+not use). Ping target chosen: `/app/UserHome`.
+
+"Automatically refresh the token": app access/refresh tokens are
+per-app OAuth credentials held by each app's own origin (often in
+memory/localStorage, rotating refresh tokens with reuse detection).
+An extension pinned to the Okta origin cannot read them and must not
+try. The refreshable substrate is the IdP session (`idx` cookie) that
+SSO and silent `authorize(prompt=none)` renewals depend on — keeping
+that session from idling out is exactly what the ping attempts. It
+still cannot extend the absolute session lifetime or MFA lifetime.
+
+Prototype v0.2.0: `chrome.alarms` (default 5 min) -> credentialed
+fetch of `/app/UserHome`; popup toggles enable/interval, "Ping now",
+and stores `{at,status,finalPath,bytes,error}` as `lastPing`.
+Browser test: ping while signed in vs signed out (compare bytes),
+then idle past the usual timeout with pings on.

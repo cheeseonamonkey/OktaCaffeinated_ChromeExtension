@@ -1,26 +1,31 @@
 # Okta Caffeinated
 
-Extremely basic, empty Manifest V3 Chrome extension template.
-No behaviour yet — see `RESEARCH.md` for what is/isn't possible
-for Okta session longevity and MFA re-prompt intervals.
+Manifest V3 Chrome extension prototype: periodically pings
+`https://choicehotels.okta.com/app/UserHome` (cookies attached) to try
+to reset Okta's idle-session timer. It cannot extend Okta's absolute
+session lifetime or MFA lifetime — those are server policy. See
+`RESEARCH.md`.
 
 ## Layout
 
-- `manifest.json` — MV3 manifest (name, action popup, service worker)
-- `background.js` — service worker, placeholder `onInstalled` only
-- `popup.html` / `popup.js` / `popup.css` — minimal popup, no logic
-- `RESEARCH.md` — Tavily research: idle vs absolute lifetime vs MFA lifetime
+- `manifest.json` — MV3 manifest; `alarms`+`storage`, host permission for `choicehotels.okta.com` only
+- `background.js` — service worker: alarm ping, stores `lastPing` diagnostic
+- `popup.html` / `popup.js` / `popup.css` — enable/interval controls, Ping now, last-ping status
+- `RESEARCH.md` — Tavily research: idle vs absolute lifetime vs MFA lifetime, tenant probe
 
 ## Load unpacked
 
-1. Chrome → `chrome://extensions` → enable **Developer mode**.
-2. **Load unpacked** → select this directory.
-3. Click the toolbar icon to see the placeholder popup.
+1. Chrome -> `chrome://extensions` -> enable **Developer mode**.
+2. **Load unpacked** -> select this directory.
+3. Click the toolbar icon; toggle Enabled / interval, or press **Ping now**.
 
-No build step, no dependencies, no icons yet (add `icons/` + manifest
-entries when publishing).
+No build step, no dependencies, no icons yet.
 
-## Next step (pending browser test)
+## Browser test (the open question)
 
-Whether a periodic ping resets Okta's idle timer must be tested in a
-real signed-in browser — see `RESEARCH.md` §4 for the exact checks.
+1. Sign in to choicehotels.okta.com normally, open popup -> **Ping now**; note status/bytes.
+2. Sign out, **Ping now** again; compare (signed-out shell was 6,334 bytes in probe).
+3. Signed in, Enabled at 5 min: leave the browser idle past your usual timeout.
+   Still signed in = idle-reset works. Logged out at the same time = Okta does
+   not count the background fetch as activity (or the absolute cap hit); then
+   only an admin policy change (longer idle / MFA lifetime) helps.

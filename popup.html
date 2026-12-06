@@ -8,7 +8,22 @@
   <body>
     <main>
       <h1>Okta Caffeinated</h1>
-      <p>Not configured yet.</p>
+      <p class="origin">choicehotels.okta.com</p>
+      <label><input type="checkbox" id="enabled" /> Enabled</label>
+      <label>
+        Interval
+        <select id="interval">
+          <option value="1">1 min</option>
+          <option value="5" selected>5 min</option>
+          <option value="10">10 min</option>
+          <option value="15">15 min</option>
+          <option value="30">30 min</option>
+          <option value="60">60 min</option>
+        </select>
+      </label>
+      <button id="pingNow" type="button">Ping now</button>
+      <p id="status" role="status"></p>
+      <p id="lastPing"></p>
     </main>
     <script src="popup.js"></script>
   </body>

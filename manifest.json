@@ -1,13 +1,15 @@
 {
   "manifest_version": 3,
   "name": "Okta Caffeinated",
-  "version": "0.1.0",
-  "description": "Keeps an Okta session alive longer. Starter template — no behaviour yet.",
+  "version": "0.2.0",
+  "description": "Periodically pings choicehotels.okta.com to try to reset the Okta idle-session timer.",
   "action": {
     "default_popup": "popup.html",
     "default_title": "Okta Caffeinated"
   },
   "background": {
     "service_worker": "background.js"
-  }
+  },
+  "permissions": ["alarms", "storage"],
+  "host_permissions": ["https://choicehotels.okta.com/*"]
 }
