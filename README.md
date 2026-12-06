@@ -30,3 +30,5 @@ To find out whether this works for your tenant, stay signed in without interacti
 ## Development
 
 Run `npm test` with Node.js 22 or newer. Tests use simulated browser APIs, not a live Okta session. GitHub Actions tests and packages an extension ZIP; alternatively run `zip -r okta-caffeinated.zip manifest.json background.js popup.html popup.js popup.css icons` locally.
+
+Licensed under the MIT License variant in [`LICENSE`](LICENSE).
