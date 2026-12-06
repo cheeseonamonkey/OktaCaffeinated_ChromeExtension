@@ -26,12 +26,13 @@
         </label>
         <label>
           Stop after (hours, 0 = never)
-          <input type="number" id="stopAfterHours" min="0" max="720" step="0.5" />
+          <input type="number" id="stopAfterHours" min="0" max="12" step="0.5" />
         </label>
         <p id="deadline"></p>
         <div class="row">
           <button id="pingNow" type="button">Ping now</button>
           <button id="saveSettings" type="button">Save settings</button>
+          <button id="logout" type="button">Log out</button>
         </div>
       </section>
 
@@ -67,6 +68,10 @@
         <label>
           Scope
           <input type="text" id="scope" spellcheck="false" />
+        </label>
+        <label>
+          Log out path
+          <input type="text" id="logoutPath" spellcheck="false" />
         </label>
       </details>
 

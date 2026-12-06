@@ -131,3 +131,7 @@ button:disabled {
 .level-warn {
   color: #8a5a00;
 }
+#log {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+  font-size: 10px;
+}

@@ -163,3 +163,26 @@ red, warnings amber; failed last-ping/status text is red too.
 Default `stopAfterHours` is now 3 (was 0); existing installs stored
 at 0 are migrated to 3 once on update. Still no forced logout at
 the deadline — pinging stops and Okta expiry follows.
+
+## 9. Update — tests, icon states, Log out, masking (v0.5.0)
+
+Permanent tests: `tests/worker.test.js` (Node built-in runner, no
+deps) loads `background.js` in a fresh `vm` context per scenario
+with stubbed `chrome.*`/`fetch` — defaults, update migration,
+clamping/normalisation edges, custom authorize URL, secret
+non-storage, dashboard mode, icon switching, deadline stop,
+disabled state, log cap, logout URL.
+
+Icon states from `lastPing` (no content script, so no per-tab
+memory; the worker sleeps between alarms): idle = faint/blank cup
+(no ping yet, signed out, `login_page`, `signed_out`, deadline
+reached); active = translucent deep-blue rounded background with
+white cup + lowercase "okta" text (renewed/fetched); red = last
+ping failed. Log out button opens `<host>/login/signout` (setting
+`logoutPath`) in a new tab via `chrome.tabs.create`, records a
+`signed_out` lastPing (icon back to idle), and logs
+`logout.opened`. Log secrets are masked to first 5 chars +
+`********` (values are generated before `ping.start` is logged);
+popup log font is 10px monospace.
+
+Cap addendum (v0.5.0): `stopAfterHours` maximum is 12h, clamped in the worker and popup (input max + save clamp) and covered by tests. Section 7 above records the earlier 720h cap.

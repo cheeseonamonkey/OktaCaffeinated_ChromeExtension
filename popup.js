@@ -6,9 +6,11 @@ const modeEl = document.getElementById("mode");
 const authorizePathEl = document.getElementById("authorizePath");
 const redirectUriEl = document.getElementById("redirectUri");
 const scopeEl = document.getElementById("scope");
+const logoutPathEl = document.getElementById("logoutPath");
 const stopAfterHoursEl = document.getElementById("stopAfterHours");
 const saveButton = document.getElementById("saveSettings");
 const pingButton = document.getElementById("pingNow");
+const logoutButton = document.getElementById("logout");
 const statusEl = document.getElementById("status");
 const deadlineEl = document.getElementById("deadline");
 const lastPingEl = document.getElementById("lastPing");
@@ -48,6 +50,7 @@ function describeLastPing(lastPing) {
   if (lastPing.outcome === "renewed") {
     return `Last ping ${when}: silent auth renewed (code discarded), HTTP ${lastPing.status}, ${lastPing.bytes} bytes, path ${lastPing.finalPath}`;
   }
+  if (lastPing.outcome === "signed_out") return `Last ping ${when}: logged out via Log out button.`;
   if (lastPing.outcome === "deadline_reached") return `Last ping ${when}: auto-stop deadline reached — pinging stopped.`;
   if (lastPing.outcome === "login_required") {
     return `Last ping ${when}: session expired (login_required), HTTP ${lastPing.status}, path ${lastPing.finalPath}`;
@@ -88,6 +91,7 @@ async function refresh() {
   authorizePathEl.value = state.authorizePath;
   redirectUriEl.value = state.redirectUri && state.redirectUri !== `${state.oktaOrigin}/enduser/callback` ? state.redirectUri : "";
   scopeEl.value = state.scope;
+  logoutPathEl.value = state.logoutPath ?? "/login/signout";
   stopAfterHoursEl.value = String(state.stopAfterHours);
   deadlineEl.textContent = describeDeadline(state);
   lastPingEl.textContent = describeLastPing(state.lastPing);
@@ -108,7 +112,7 @@ saveButton.addEventListener("click", async () => {
       setStatus(`Permission denied for https://${host}/* — settings not saved.`, true);
       return;
     }
-    const stopAfterHours = Math.min(720, Math.max(0, Number(stopAfterHoursEl.value) || 0));
+    const stopAfterHours = Math.min(12, Math.max(0, Number(stopAfterHoursEl.value) || 0));
     await chrome.storage.local.set({
       enabled: enabledEl.checked,
       intervalMinutes: Number(intervalEl.value),
@@ -118,6 +122,7 @@ saveButton.addEventListener("click", async () => {
       authorizePath: authorizePathEl.value.trim(),
       redirectUri: redirectUriEl.value.trim(),
       scope: scopeEl.value.trim(),
+      logoutPath: logoutPathEl.value.trim(),
       stopAfterHours,
       startedAt: null,
       deadlineReachedAt: null,
@@ -143,6 +148,24 @@ intervalEl.addEventListener("change", () => {
 clearLogButton.addEventListener("click", async () => {
   await chrome.storage.local.remove("log");
   await refresh();
+});
+
+logoutButton.addEventListener("click", async () => {
+  logoutButton.disabled = true;
+  setStatus("Opening Okta sign-out page...");
+  try {
+    const resp = await chrome.runtime.sendMessage({ type: "openLogout" });
+    if (resp && resp.ok) {
+      setStatus("Opened Okta sign-out page in a new tab.");
+    } else {
+      setStatus("Log out failed: " + (resp && resp.error ? resp.error : "unknown"), true);
+    }
+  } catch (err) {
+    setStatus(`Log out failed: ${err && err.message ? err.message : err}`, true);
+  } finally {
+    logoutButton.disabled = false;
+    await refresh();
+  }
 });
 
 pingButton.addEventListener("click", async () => {

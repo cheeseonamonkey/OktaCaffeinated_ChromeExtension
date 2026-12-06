@@ -1,0 +1,9 @@
+{
+  "name": "okta-caffeinated",
+  "private": true,
+  "version": "0.5.0",
+  "description": "Configurable silent-auth keepalive for any Okta tenant (see README.md).",
+  "scripts": {
+    "test": "node --test tests/worker.test.js"
+  }
+}

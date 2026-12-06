@@ -6,9 +6,12 @@ Okta tenant host, trying to keep the IdP session from idling out.
 Any returned auth code is discarded, never stored. It cannot extend
 Okta's absolute session lifetime or MFA lifetime — server policy.
 Verbose redacted logging in the popup + service-worker console.
-See `RESEARCH.md` sections 6–8. Defaults target Choice Hotels
+See `RESEARCH.md` sections 6–9. Defaults target Choice Hotels
 (`choicehotels.okta.com`); all settings are editable in the popup.
-Toolbar icon is a coffee cup; it turns red when the last ping failed.
+Toolbar icon states: faint/blank when signed out or idle, translucent
+deep-blue with white lowercase "okta" + cup when signed in/active,
+red cup when the last ping failed. No content scripts — the service
+worker sleeps between alarms, so idle memory cost is minimal.
 
 ## Settings (popup)
 
@@ -23,7 +26,11 @@ Toolbar icon is a coffee cup; it turns red when the last ping failed.
 - **Authorize path / Redirect URI / Scope** — defaults
   `/oauth2/v1/authorize`, blank (= `https://<host>/enduser/callback`),
   `openid profile email`.
-- **Stop after (hours, 0 = never)** — auto-stop deadline, **default 3**.
+- **Log out path + Log out button** — default `/login/signout`; the
+  button opens that sign-out page in a new tab (Okta's signed-out
+  page) and blanks the icon. Some tenants require RP-initiated
+  logout with `id_token_hint` — adjust the path if yours errors.
+- **Stop after (hours, 0 = never, max 12)** — auto-stop deadline, **default 3**.
   The window starts when keepalive is enabled/applied
   (saving settings or toggling Enabled restarts it). At the deadline
   pinging stops and the session expires per Okta policy — it does
@@ -36,10 +43,26 @@ token/session lifetimes still apply). Another tenant = another host.
 ## Layout
 
 - `manifest.json` — MV3; `alarms`+`storage`; icons in `icons/`; host permission for `choicehotels.okta.com`, optional `https://*/*` requested per exact origin on Save
-- `icons/` — coffee-cup PNGs (16/48/128) + red variants (`icon-red*.png`) shown when the last ping failed
-- `background.js` — service worker: alarm ping (authorize/dashboard), deadline alarm, action-icon switching, `lastPing` + 200-entry verbose `log` ring buffer (redacted)
-- `popup.html` / `popup.js` / `popup.css` — grouped settings (Schedule / Tenant / Endpoint in a collapsible), Ping now, deadline countdown, last-ping status, log tail with errors in red + Clear log
-- `RESEARCH.md` — Tavily research + tenant probe + token analysis + v0.4 notes
+- `icons/` — coffee-cup PNGs (16/48/128) in three states: idle (blank/faint), active (deep blue + "okta"), red (error)
+- `background.js` — service worker: alarm ping (authorize/dashboard), deadline alarm, Log out tab opening, action-icon switching, `lastPing` + 200-entry verbose `log` ring buffer (secrets masked)
+- `popup.html` / `popup.js` / `popup.css` — grouped settings (Schedule / Tenant / Endpoint in a collapsible), Ping now / Save / Log out, deadline countdown, last-ping status, 10px monospace log tail with errors in red + Clear log
+- `tests/worker.test.js` — stubbed-Chrome unit tests (see Tests)
+- `RESEARCH.md` — Tavily research + tenant probe + token analysis + v0.4/v0.5 notes
+
+## Tests
+
+```
+node --test tests/worker.test.js    # or: npm test
+```
+
+No dependencies, browser, or network. Covers: fresh-install defaults
++ 3h deadline, update migration (0 → 3, other values kept), clamping/
+host normalisation edge cases, custom authorize settings, secret
+masking (first 5 chars + `********`) and non-storage of codes/state/
+nonce/PKCE values, dashboard mode, icon state switching
+(idle/active/red), fetch-failure and `login_required` outcomes,
+deadline stop (alarm ping blocked, manual ping still works),
+disabled install, log ring-buffer cap, and the Log out URL/tab.
 
 ## Load unpacked
 
@@ -53,8 +76,11 @@ No build step, no dependencies. Icons are generated PNGs in `icons/`.
 ## Browser test
 
 1. Sign in to your Okta tenant, popup -> **Ping now**.
-   Authorize mode: expect `silent auth renewed`. Dashboard mode: `dashboard fetched`.
-2. Sign out, **Ping now** again. Expect `login_required` (red log line, red last-ping text, red toolbar icon).
+   Authorize mode: expect `silent auth renewed` and the blue "okta" icon.
+   Dashboard mode: `dashboard fetched`.
+2. Sign out (or popup -> **Log out**), **Ping now** again.
+   Expect `login_required` (red log line, red last-ping text, red icon);
+   after the Log out button itself the icon goes blank.
 3. Idle test: leave untouched past your usual timeout with keepalive on.
    Still signed in = counts as activity. Deadline test: set Stop after to
    a tiny value, save, watch for `deadline.started` -> `deadline.reached`
@@ -62,11 +88,12 @@ No build step, no dependencies. Icons are generated PNGs in `icons/`.
 
 ## Logs + safe console inspection
 
-- Popup: last 12 log lines live (errors in red, warnings amber); ring buffer holds 200. **Clear log** wipes it.
+- Popup: last 12 log lines live (10px monospace; errors in red, warnings amber); ring buffer holds 200. **Clear log** wipes it.
 - Service worker console: `brave://extensions` -> Okta Caffeinated -> **service worker** -> inspect.
-- Events (redacted — no codes/tokens/state/nonce/PKCE values): install/startup,
-  schedule/deadline scheduling, alarms, storage changes, messages,
-  ping start/result/error, deadline started/reached, icon.set.
+- Events: install/startup, schedule/deadline scheduling, alarms, storage
+  changes, messages, ping start/result/error, deadline started/reached,
+  icon.set, logout.opened/failed. Secrets appear only as first 5 chars
+  + `********`; codes/tokens are never logged or stored.
 - On the Okta dashboard page, DevTools console — metadata only, prints
   NO token values. Paste this, don't paste `localStorage` itself:
 
