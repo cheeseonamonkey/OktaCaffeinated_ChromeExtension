@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "Okta Caffeinated",
-  "version": "0.3.0",
-  "description": "Silent-auth keepalive for choicehotels.okta.com; verbose logging in popup.",
+  "version": "0.4.0",
+  "description": "Configurable silent-auth keepalive for any Okta tenant; optional auto-stop deadline.",
   "action": {
     "default_popup": "popup.html",
     "default_title": "Okta Caffeinated"
@@ -11,5 +11,6 @@
     "service_worker": "background.js"
   },
   "permissions": ["alarms", "storage"],
-  "host_permissions": ["https://choicehotels.okta.com/*"]
+  "host_permissions": ["https://choicehotels.okta.com/*"],
+  "optional_host_permissions": ["https://*/*"]
 }

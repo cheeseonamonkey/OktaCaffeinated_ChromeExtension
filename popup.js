@@ -1,10 +1,40 @@
 const enabledEl = document.getElementById("enabled");
 const intervalEl = document.getElementById("interval");
+const hostEl = document.getElementById("host");
+const clientIdEl = document.getElementById("clientId");
+const modeEl = document.getElementById("mode");
+const authorizePathEl = document.getElementById("authorizePath");
+const redirectUriEl = document.getElementById("redirectUri");
+const scopeEl = document.getElementById("scope");
+const stopAfterHoursEl = document.getElementById("stopAfterHours");
+const saveButton = document.getElementById("saveSettings");
 const pingButton = document.getElementById("pingNow");
 const statusEl = document.getElementById("status");
+const deadlineEl = document.getElementById("deadline");
 const lastPingEl = document.getElementById("lastPing");
 const logEl = document.getElementById("log");
 const clearLogButton = document.getElementById("clearLog");
+
+function normalizeHost(value) {
+  let h = String(value ?? "").trim().toLowerCase();
+  h = h.replace(/^https?:\/\//, "").split("/")[0].replace(/\.+$/, "");
+  if (!h) return "";
+  if (!h.includes(".")) h = h + ".okta.com";
+  return /^[a-z0-9.-]+$/.test(h) && h.includes(".") ? h : "";
+}
+
+function describeDeadline(state) {
+  if (!state.enabled) {
+    return state.deadlineReachedAt
+      ? `Deadline reached ${new Date(state.deadlineReachedAt).toLocaleString()} — keepalive stopped (session expires per Okta policy).`
+      : "Keepalive off.";
+  }
+  if (!state.stopAfterHours) return "No auto-stop deadline.";
+  if (!state.deadlineAt) return `Auto-stop after ${state.stopAfterHours}h — window starts on next ping/schedule.`;
+  const leftMs = state.deadlineAt - Date.now();
+  const left = leftMs > 0 ? `in ${Math.floor(leftMs / 3600000)}h ${Math.floor((leftMs % 3600000) / 60000)}m` : "now";
+  return `Auto-stop ${left} (at ${new Date(state.deadlineAt).toLocaleString()}).`;
+}
 
 function describeLastPing(lastPing) {
   if (!lastPing) return "No ping yet.";
@@ -13,8 +43,12 @@ function describeLastPing(lastPing) {
   if (lastPing.outcome === "renewed") {
     return `Last ping ${when}: silent auth renewed (code discarded), HTTP ${lastPing.status}, ${lastPing.bytes} bytes, path ${lastPing.finalPath}`;
   }
+  if (lastPing.outcome === "deadline_reached") return `Last ping ${when}: auto-stop deadline reached — pinging stopped.`;
   if (lastPing.outcome === "login_required") {
     return `Last ping ${when}: session expired (login_required), HTTP ${lastPing.status}, path ${lastPing.finalPath}`;
+  }
+  if (lastPing.outcome === "fetched") {
+    return `Last ping ${when}: dashboard fetched, HTTP ${lastPing.status}, ${lastPing.bytes} bytes, path ${lastPing.finalPath}`;
   }
   if (lastPing.outcome === "login_page" || (lastPing.finalPath && lastPing.finalPath.includes("login"))) {
     return `Last ping ${when}: redirected to login (HTTP ${lastPing.status}) - signed out?`;
@@ -35,15 +69,61 @@ function describeLog(log) {
 }
 
 async function refresh() {
-  const state = await chrome.storage.local.get(["enabled", "intervalMinutes", "lastPing", "log"]);
-  enabledEl.checked = state.enabled ?? true;
-  intervalEl.value = String(state.intervalMinutes ?? 5);
+  const state = await chrome.runtime.sendMessage({ type: "getState" });
+  if (!state) return;
+  enabledEl.checked = state.enabled;
+  intervalEl.value = String(state.intervalMinutes);
+  hostEl.value = state.host;
+  clientIdEl.value = state.clientId;
+  modeEl.value = state.mode;
+  authorizePathEl.value = state.authorizePath;
+  redirectUriEl.value = state.redirectUri && state.redirectUri !== `${state.oktaOrigin}/enduser/callback` ? state.redirectUri : "";
+  scopeEl.value = state.scope;
+  stopAfterHoursEl.value = String(state.stopAfterHours);
+  deadlineEl.textContent = describeDeadline(state);
   lastPingEl.textContent = describeLastPing(state.lastPing);
   logEl.textContent = describeLog(state.log);
 }
 
+saveButton.addEventListener("click", async () => {
+  const host = normalizeHost(hostEl.value);
+  if (!host) {
+    statusEl.textContent = "Invalid Okta host (use choicehotels or choicehotels.okta.com).";
+    return;
+  }
+  saveButton.disabled = true;
+  try {
+    const granted = await chrome.permissions.request({ origins: [`https://${host}/*`] });
+    if (!granted) {
+      statusEl.textContent = `Permission denied for https://${host}/* — settings not saved.`;
+      return;
+    }
+    const stopAfterHours = Math.min(720, Math.max(0, Number(stopAfterHoursEl.value) || 0));
+    await chrome.storage.local.set({
+      enabled: enabledEl.checked,
+      intervalMinutes: Number(intervalEl.value),
+      host,
+      clientId: clientIdEl.value.trim(),
+      mode: modeEl.value,
+      authorizePath: authorizePathEl.value.trim(),
+      redirectUri: redirectUriEl.value.trim(),
+      scope: scopeEl.value.trim(),
+      stopAfterHours,
+      startedAt: null,
+      deadlineReachedAt: null,
+    });
+    statusEl.textContent = `Saved for ${host}.`;
+    await refresh();
+  } catch (err) {
+    statusEl.textContent = `Save failed: ${err && err.message ? err.message : err}`;
+  } finally {
+    saveButton.disabled = false;
+  }
+});
+
 enabledEl.addEventListener("change", () => {
-  chrome.storage.local.set({ enabled: enabledEl.checked });
+  chrome.storage.local.set({ enabled: enabledEl.checked, startedAt: null, deadlineReachedAt: null });
+  statusEl.textContent = enabledEl.checked ? "Enabled." : "Disabled.";
 });
 
 intervalEl.addEventListener("change", () => {
@@ -57,11 +137,11 @@ clearLogButton.addEventListener("click", async () => {
 
 pingButton.addEventListener("click", async () => {
   pingButton.disabled = true;
-  statusEl.textContent = "Silent-auth ping to choicehotels.okta.com...";
+  statusEl.textContent = "Pinging...";
   try {
     const state = await chrome.runtime.sendMessage({ type: "pingNow" });
     const outcome = state && state.lastPing ? state.lastPing.outcome : null;
-    statusEl.textContent = outcome === "renewed" ? "Ping done: session renewed." : `Ping done: outcome ${outcome || "unknown"} - see log.`;
+    statusEl.textContent = outcome === "renewed" || outcome === "fetched" ? `Ping done: ${outcome}.` : `Ping done: outcome ${outcome || "unknown"} - see log.`;
   } catch (err) {
     statusEl.textContent = `Ping failed: ${err && err.message ? err.message : err}`;
   } finally {
@@ -71,9 +151,7 @@ pingButton.addEventListener("click", async () => {
 });
 
 chrome.storage.onChanged.addListener((changes, area) => {
-  if (area === "local" && ("enabled" in changes || "intervalMinutes" in changes || "lastPing" in changes || "log" in changes)) {
-    refresh();
-  }
+  if (area === "local") refresh();
 });
 
 refresh();

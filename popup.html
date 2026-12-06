@@ -8,10 +8,9 @@
   <body>
     <main>
       <h1>Okta Caffeinated</h1>
-      <p class="origin">choicehotels.okta.com</p>
       <label><input type="checkbox" id="enabled" /> Enabled</label>
       <label>
-        Interval
+        Ping interval
         <select id="interval">
           <option value="1">1 min</option>
           <option value="5" selected>5 min</option>
@@ -21,8 +20,41 @@
           <option value="60">60 min</option>
         </select>
       </label>
+      <label>
+        Okta host
+        <input type="text" id="host" placeholder="choicehotels.okta.com" spellcheck="false" />
+      </label>
+      <label>
+        Client ID (public)
+        <input type="text" id="clientId" spellcheck="false" />
+      </label>
+      <label>
+        Keepalive mode
+        <select id="mode">
+          <option value="authorize" selected>Silent authorize (prompt=none)</option>
+          <option value="dashboard">Dashboard page fetch</option>
+        </select>
+      </label>
+      <label>
+        Authorize path
+        <input type="text" id="authorizePath" spellcheck="false" />
+      </label>
+      <label>
+        Redirect URI (blank = auto)
+        <input type="text" id="redirectUri" spellcheck="false" />
+      </label>
+      <label>
+        Scope
+        <input type="text" id="scope" spellcheck="false" />
+      </label>
+      <label>
+        Stop after (hours, 0 = never)
+        <input type="number" id="stopAfterHours" min="0" max="720" step="0.5" />
+      </label>
+      <button id="saveSettings" type="button">Save settings</button>
       <button id="pingNow" type="button">Ping now</button>
       <p id="status" role="status"></p>
+      <p id="deadline"></p>
       <p id="lastPing"></p>
       <button id="clearLog" type="button">Clear log</button>
       <pre id="log"></pre>

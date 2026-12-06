@@ -124,3 +124,28 @@ ping start (redacted params), ping result (status/outcome/final
 path/query-key names/bytes/duration), ping errors. No codes, tokens,
 state, nonce, or PKCE values are logged. Guard: log-only storage
 changes are ignored by the reschedule handler to prevent a loop.
+
+## 7. Update — settings, endpoints, deadline, all-tenants (v0.4.0)
+
+Exposed in the popup, defaults all Choice Hotels: Okta host
+(`choicehotels` or full host normalised to `*.okta.com`), public
+client ID, mode (`authorize` = silent `prompt=none` code flow, or
+`dashboard` = credentialed GET of `/app/UserHome`), authorize path,
+redirect URI (blank = `https://<host>/enduser/callback`), scope.
+
+Hosts beyond the default need a runtime permission grant:
+`optional_host_permissions: https://*/*` in the manifest, requested
+for the exact origin on Save (`chrome.permissions.request`, user
+gesture in the popup). Compatibility: one IdP session per tenant
+host backs SSO for all of that tenant's apps (SAML/OIDC); keeping
+that session alive covers all of them — per-app token/session
+lifetimes still apply. A different tenant is just a host change.
+
+Auto-stop deadline (`stopAfterHours`, 0 = never, max 720): the
+window starts when keepalive is enabled/applied (saving settings or
+toggling Enabled resets `startedAt`). A dedicated deadline alarm
+fires at `startedAt + hours`; at that point both alarms are cleared,
+`enabled` is set false, and `deadline.reached` is logged. It does
+NOT actively log you out (no `end_session` call) — it simply stops
+pinging so the session expires per Okta policy, e.g. set 8 for a
+workday. Manual Ping now remains an explicit one-off after that.

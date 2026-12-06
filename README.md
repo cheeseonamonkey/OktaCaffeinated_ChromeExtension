@@ -1,50 +1,70 @@
 # Okta Caffeinated
 
-Manifest V3 Chrome extension prototype: every N minutes it performs a
-silent OIDC authorize (`prompt=none`) against choicehotels.okta.com
-(cookies attached; any returned code is discarded, never stored),
-trying to keep the IdP session from idling out. It cannot extend
+Manifest V3 Chrome extension: periodically performs a silent OIDC
+authorize (`prompt=none`, default) or a dashboard fetch against an
+Okta tenant host, trying to keep the IdP session from idling out.
+Any returned auth code is discarded, never stored. It cannot extend
 Okta's absolute session lifetime or MFA lifetime — server policy.
 Verbose redacted logging in the popup + service-worker console.
-See `RESEARCH.md` section 6 for why silent authorize, not a page
-ping or a refresh-token grant (this dashboard client has no
-refresh token: no `offline_access` scope was granted).
+See `RESEARCH.md` sections 6–7. Defaults target Choice Hotels
+(`choicehotels.okta.com`); all settings are editable in the popup.
+
+## Settings (popup)
+
+- **Enabled / Ping interval** — keepalive on/off, 1–60 min.
+- **Okta host** — e.g. `choicehotels` or `choicehotels.okta.com`
+  (normalised; bare names get `.okta.com` appended). Non-default
+  hosts prompt for a one-origin permission grant on **Save settings**.
+- **Client ID (public)** — default is the Okta end-user dashboard's
+  public SPA client; not a secret.
+- **Keepalive mode** — `Silent authorize (prompt=none)` or
+  `Dashboard page fetch` (`GET /app/UserHome`).
+- **Authorize path / Redirect URI / Scope** — defaults
+  `/oauth2/v1/authorize`, blank (= `https://<host>/enduser/callback`),
+  `openid profile email`.
+- **Stop after (hours, 0 = never)** — auto-stop deadline, e.g. `8`
+  for a workday. The window starts when keepalive is enabled/applied
+  (saving settings or toggling Enabled restarts it). At the deadline
+  pinging stops and the session expires per Okta policy — it does
+  NOT actively log you out. Popup shows time remaining.
+
+Compatibility: one IdP session per tenant host backs SSO for all of
+that tenant's apps, so keeping it alive covers all of them (per-app
+token/session lifetimes still apply). Another tenant = another host.
 
 ## Layout
 
-- `manifest.json` — MV3 manifest; `alarms`+`storage`, host permission for `choicehotels.okta.com` only
-- `background.js` — service worker: alarm silent-auth ping, `lastPing` + 200-entry verbose `log` ring buffer (redacted)
-- `popup.html` / `popup.js` / `popup.css` — enable/interval controls, Ping now, last-ping status, log tail + Clear log
-- `RESEARCH.md` — Tavily research + tenant probe + token-dump analysis
+- `manifest.json` — MV3; `alarms`+`storage`; host permission for `choicehotels.okta.com`, optional `https://*/*` requested per exact origin on Save
+- `background.js` — service worker: alarm ping (authorize/dashboard), deadline alarm, `lastPing` + 200-entry verbose `log` ring buffer (redacted)
+- `popup.html` / `popup.js` / `popup.css` — settings form, Ping now, deadline countdown, last-ping status, log tail + Clear log
+- `RESEARCH.md` — Tavily research + tenant probe + token analysis + v0.4 notes
 
 ## Load unpacked
 
 1. Brave -> `brave://extensions` -> enable **Developer mode**.
-2. **Load unpacked** -> select this directory (the folder containing `manifest.json` — this repo root).
+2. **Load unpacked** -> select this directory (the folder containing `manifest.json`).
 3. After any code update, press the reload icon on the extension card.
-4. Click the toolbar icon; toggle Enabled / interval, or press **Ping now**.
+4. Click the toolbar icon; set Enabled/interval/host/etc., **Save settings**, or press **Ping now**.
 
 No build step, no dependencies, no icons yet.
 
-## Browser test (the open question)
+## Browser test
 
-1. Sign in to choicehotels.okta.com, open popup -> **Ping now**.
-   Expect status `silent auth renewed` and log lines `ping.start` + `ping.result`.
+1. Sign in to your Okta tenant, popup -> **Ping now**.
+   Authorize mode: expect `silent auth renewed`. Dashboard mode: `dashboard fetched`.
 2. Sign out, **Ping now** again. Expect `login_required` or a login page.
-3. Signed in, Enabled at 5 min: leave idle past your usual timeout.
-   Still signed in afterwards = silent authorize counts as activity.
-   `login_required` at the usual time = it does not (or the absolute
-   cap hit); then only an admin policy change (longer idle / MFA
-   lifetime) helps.
+3. Idle test: leave untouched past your usual timeout with keepalive on.
+   Still signed in = counts as activity. Deadline test: set Stop after to
+   a tiny value, save, watch for `deadline.started` -> `deadline.reached`
+   in the log and Enabled flipping off.
 
 ## Logs + safe console inspection
 
 - Popup: last 12 log lines live; ring buffer holds 200. **Clear log** wipes it.
 - Service worker console: `brave://extensions` -> Okta Caffeinated -> **service worker** -> inspect.
-- Log events (all redacted — no codes/tokens/state/nonce/PKCE values):
-  install/startup, schedule start/created/disabled, alarm fired,
-  storage changes, messages, ping start, ping result
-  (status/outcome/final path/query-key names/bytes/duration), ping errors.
+- Events (redacted — no codes/tokens/state/nonce/PKCE values): install/startup,
+  schedule/deadline scheduling, alarms, storage changes, messages,
+  ping start/result/error, deadline started/reached.
 - On the Okta dashboard page, DevTools console — metadata only, prints
   NO token values. Paste this, don't paste `localStorage` itself:
 

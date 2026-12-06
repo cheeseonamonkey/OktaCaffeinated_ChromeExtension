@@ -1,27 +1,49 @@
-// Okta Caffeinated — MV3 service worker.
-// Periodically performs a silent OIDC authorize (prompt=none) against
-// choicehotels.okta.com. If the IdP session is alive this succeeds
-// (302 to the callback with a code, which we discard — the dashboard
-// does its own token renewal) and, being a real authenticated request,
-// is far more likely than a static page fetch to count as session
-// activity. If the session has idled out it returns login_required.
-// Cannot extend absolute session lifetime or MFA lifetime. See RESEARCH.md.
+// Okta Caffeinated — MV3 service worker (v0.4.0).
 //
-// The client_id below is the Okta end-user dashboard's PUBLIC SPA
-// client id (visible in any authorize URL / okta-token-storage).
-// It is not a secret and no tokens/codes are stored by this extension.
+// Keeps an Okta IdP session from idling out by periodically performing
+// a silent OIDC authorize (prompt=none, default mode) or a dashboard
+// page fetch (mode=dashboard). One IdP session per tenant host backs
+// SSO for all apps of that tenant, so keeping it alive covers all of
+// that tenant's apps; per-app token/session lifetimes still apply.
 //
-// Logging: every event is mirrored to console (service-worker inspector
-// at brave://extensions) and appended to a 200-entry ring buffer in
-// chrome.storage.local under "log" (shown at the bottom of the popup).
-// Writes are serialized through a promise queue. Log data is redacted:
-// no codes, tokens, state, nonce, or PKCE values.
-const OKTA_ORIGIN = "https://choicehotels.okta.com";
-const CLIENT_ID = "okta.2b1959c8-bcc0-56eb-a589-cfcfb7422f26";
-const REDIRECT_URI = "https://choicehotels.okta.com/enduser/callback";
+// Defaults target choicehotels.okta.com; host/client/endpoint/scope
+// are user settings (see popup). Any returned auth code is discarded,
+// never stored. This cannot extend Okta's absolute session lifetime
+// or MFA lifetime (server policy). See RESEARCH.md.
+//
+// Auto-stop deadline: optional stopAfterHours window starting when
+// keepalive is (re)enabled/applied. At the deadline the extension
+// stops pinging (it does NOT actively log you out) and the session
+// then expires per Okta policy. 0 = no deadline.
+//
+// The default client_id is the Okta end-user dashboard's PUBLIC SPA
+// client id. It is not a secret; no tokens/codes are stored.
+//
+// Logging: mirrored to the service-worker console and a 200-entry
+// ring buffer in chrome.storage.local "log" (popup tail). Writes are
+// serialized through a promise queue. Log data is redacted: no codes,
+// tokens, state, nonce, or PKCE values.
 const ALARM_NAME = "okta-keepalive";
-const DEFAULTS = { enabled: true, intervalMinutes: 5 };
+const DEADLINE_ALARM_NAME = "okta-deadline";
 const MAX_LOG_ENTRIES = 200;
+const DEFAULTS = {
+  enabled: true,
+  intervalMinutes: 5,
+  host: "choicehotels.okta.com",
+  clientId: "okta.2b1959c8-bcc0-56eb-a589-cfcfb7422f26",
+  mode: "authorize",
+  authorizePath: "/oauth2/v1/authorize",
+  redirectUri: "",
+  scope: "openid profile email",
+  stopAfterHours: 0,
+  startedAt: null,
+  deadlineReachedAt: null,
+};
+const SETTING_KEYS = [
+  "enabled", "intervalMinutes", "host", "clientId", "mode",
+  "authorizePath", "redirectUri", "scope", "stopAfterHours",
+  "startedAt", "deadlineReachedAt", "lastPing", "log",
+];
 
 let logQueue = Promise.resolve();
 
@@ -55,6 +77,115 @@ function clampInterval(value) {
   return Math.min(10080, Math.max(1, n));
 }
 
+function clampStopAfterHours(value) {
+  const n = Number(value);
+  if (!Number.isFinite(n) || n <= 0) return 0;
+  return Math.min(720, n);
+}
+
+function normalizeHost(value) {
+  let h = String(value ?? "").trim().toLowerCase();
+  h = h.replace(/^https?:\/\//, "").split("/")[0].replace(/\.+$/, "");
+  if (!h) return DEFAULTS.host;
+  if (!h.includes(".")) h = h + ".okta.com";
+  return /^[a-z0-9.-]+$/.test(h) ? h : DEFAULTS.host;
+}
+
+function withDefault(value, fallback) {
+  const s = String(value ?? "").trim();
+  return s ? s : fallback;
+}
+
+function modeOf(value) {
+  return value === "dashboard" ? "dashboard" : "authorize";
+}
+
+async function getState() {
+  const stored = await chrome.storage.local.get(SETTING_KEYS);
+  const host = normalizeHost(stored.host ?? DEFAULTS.host);
+  const origin = "https://" + host;
+  const stopAfterHours = clampStopAfterHours(stored.stopAfterHours ?? DEFAULTS.stopAfterHours);
+  const startedAt = typeof stored.startedAt === "number" ? stored.startedAt : null;
+  return {
+    enabled: stored.enabled ?? DEFAULTS.enabled,
+    intervalMinutes: clampInterval(stored.intervalMinutes ?? DEFAULTS.intervalMinutes),
+    host,
+    oktaOrigin: origin,
+    clientId: withDefault(stored.clientId, DEFAULTS.clientId),
+    mode: modeOf(stored.mode),
+    authorizePath: withDefault(stored.authorizePath, DEFAULTS.authorizePath),
+    redirectUri: withDefault(stored.redirectUri, origin + "/enduser/callback"),
+    scope: withDefault(stored.scope, DEFAULTS.scope),
+    stopAfterHours,
+    startedAt,
+    deadlineAt: startedAt && stopAfterHours > 0 ? startedAt + stopAfterHours * 3600000 : null,
+    deadlineReachedAt: typeof stored.deadlineReachedAt === "number" ? stored.deadlineReachedAt : null,
+    lastPing: stored.lastPing ?? null,
+    log: stored.log ?? [],
+  };
+}
+
+async function stopAtDeadline(source) {
+  const before = await getState();
+  await chrome.alarms.clear(ALARM_NAME);
+  await chrome.alarms.clear(DEADLINE_ALARM_NAME);
+  await chrome.storage.local.set({ enabled: false, startedAt: null, deadlineReachedAt: Date.now() });
+  await appendLog("warn", "deadline.reached", {
+    source,
+    startedAt: before.startedAt,
+    deadlineAt: before.deadlineAt,
+    stopAfterHours: before.stopAfterHours,
+    action: "keepalive stopped; session will expire per Okta policy (no forced logout)",
+  });
+}
+
+async function schedule(source = "unknown") {
+  await appendLog("info", "schedule.start", { source });
+  await chrome.alarms.clear(ALARM_NAME);
+  await chrome.alarms.clear(DEADLINE_ALARM_NAME);
+  let state = await getState();
+
+  if (state.enabled && state.stopAfterHours > 0 && !state.startedAt) {
+    const startedAt = Date.now();
+    await chrome.storage.local.set({ startedAt, deadlineReachedAt: null });
+    await appendLog("info", "deadline.started", {
+      source,
+      startedAt,
+      deadlineAt: startedAt + state.stopAfterHours * 3600000,
+      stopAfterHours: state.stopAfterHours,
+    });
+    state = await getState();
+  }
+
+  if (!state.enabled) {
+    await appendLog("info", "schedule.disabled", { source, enabled: state.enabled, intervalMinutes: state.intervalMinutes, stopAfterHours: state.stopAfterHours });
+    return;
+  }
+
+  if (state.deadlineAt && Date.now() >= state.deadlineAt) {
+    await stopAtDeadline(source);
+    return;
+  }
+
+  chrome.alarms.create(ALARM_NAME, {
+    delayInMinutes: state.intervalMinutes,
+    periodInMinutes: state.intervalMinutes,
+  });
+  await appendLog("info", "schedule.created", {
+    source,
+    alarm: ALARM_NAME,
+    delayInMinutes: state.intervalMinutes,
+    periodInMinutes: state.intervalMinutes,
+    host: state.host,
+    mode: state.mode,
+  });
+
+  if (state.deadlineAt) {
+    chrome.alarms.create(DEADLINE_ALARM_NAME, { when: state.deadlineAt });
+    await appendLog("info", "deadline.scheduled", { source, deadlineAt: state.deadlineAt, stopAfterHours: state.stopAfterHours });
+  }
+}
+
 function base64Url(bytes) {
   let s = "";
   for (const b of bytes) s += String.fromCharCode(b);
@@ -65,74 +196,59 @@ function randomB64Url(byteLength) {
   return base64Url(crypto.getRandomValues(new Uint8Array(byteLength)));
 }
 
-async function buildSilentAuthUrl() {
+async function buildSilentAuthUrl(state) {
   const verifier = randomB64Url(32);
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier));
   const challenge = base64Url(new Uint8Array(digest));
+  const path = state.authorizePath.startsWith("/") ? state.authorizePath : "/" + state.authorizePath;
   const params = new URLSearchParams({
-    client_id: CLIENT_ID,
+    client_id: state.clientId,
     response_type: "code",
-    scope: "openid profile email",
-    redirect_uri: REDIRECT_URI,
+    scope: state.scope,
+    redirect_uri: state.redirectUri,
     state: randomB64Url(16),
     nonce: randomB64Url(16),
     prompt: "none",
     code_challenge: challenge,
     code_challenge_method: "S256",
   });
-  return `${OKTA_ORIGIN}/oauth2/v1/authorize?${params}`;
-}
-
-async function getState() {
-  const stored = await chrome.storage.local.get(["enabled", "intervalMinutes", "lastPing", "log"]);
-  return {
-    enabled: stored.enabled ?? DEFAULTS.enabled,
-    intervalMinutes: clampInterval(stored.intervalMinutes ?? DEFAULTS.intervalMinutes),
-    lastPing: stored.lastPing ?? null,
-    log: stored.log ?? [],
-  };
-}
-
-async function schedule(source = "unknown") {
-  await appendLog("info", "schedule.start", { source });
-  await chrome.alarms.clear(ALARM_NAME);
-  const { enabled, intervalMinutes } = await getState();
-  if (!enabled) {
-    await appendLog("info", "schedule.disabled", { source, enabled, intervalMinutes });
-    return;
-  }
-  chrome.alarms.create(ALARM_NAME, {
-    delayInMinutes: intervalMinutes,
-    periodInMinutes: intervalMinutes,
-  });
-  await appendLog("info", "schedule.created", {
-    source,
-    alarm: ALARM_NAME,
-    delayInMinutes: intervalMinutes,
-    periodInMinutes: intervalMinutes,
-  });
+  return `${state.oktaOrigin}${path}?${params}`;
 }
 
 async function ping(trigger = "manual") {
   const startedAt = Date.now();
+  const state = await getState();
+
+  if (trigger !== "manual" && state.deadlineAt && Date.now() >= state.deadlineAt) {
+    await stopAtDeadline(trigger);
+    const lastPing = { at: startedAt, ok: false, status: null, outcome: "deadline_reached", errorParam: null, finalPath: null, queryKeys: [], bytes: null, error: null };
+    await chrome.storage.local.set({ lastPing });
+    return lastPing;
+  }
+
   await appendLog("info", "ping.start", {
     trigger,
-    endpoint: "/oauth2/v1/authorize",
-    params: {
-      client_id: CLIENT_ID,
-      response_type: "code",
-      scope: "openid profile email",
-      redirect_uri: REDIRECT_URI,
-      prompt: "none",
-      code_challenge_method: "S256",
-      state: "REDACTED",
-      nonce: "REDACTED",
-      code_challenge: "REDACTED",
-    },
+    mode: state.mode,
+    host: state.host,
+    endpoint: state.mode === "dashboard" ? "/app/UserHome" : state.authorizePath,
+    params: state.mode === "dashboard"
+      ? { credentials: "include" }
+      : {
+          client_id: state.clientId,
+          response_type: "code",
+          scope: state.scope,
+          redirect_uri: state.redirectUri,
+          prompt: "none",
+          code_challenge_method: "S256",
+          state: "REDACTED",
+          nonce: "REDACTED",
+          code_challenge: "REDACTED",
+        },
   });
+
   let lastPing;
   try {
-    const url = await buildSilentAuthUrl();
+    const url = state.mode === "dashboard" ? state.oktaOrigin + "/app/UserHome" : await buildSilentAuthUrl(state);
     const c = new AbortController();
     const t = setTimeout(() => c.abort(), 15000);
     let r;
@@ -148,16 +264,23 @@ async function ping(trigger = "manual") {
       const u = new URL(r.url);
       finalPath = u.pathname;
       queryKeys = [...u.searchParams.keys()];
-      if (u.searchParams.has("code")) outcome = "renewed";
-      else if (u.searchParams.get("error")) { errorParam = u.searchParams.get("error"); outcome = errorParam; }
-      else if (finalPath.includes("login")) outcome = "login_page";
+      if (state.mode === "dashboard") {
+        outcome = finalPath.includes("login") ? "login_page" : "fetched";
+      } else if (u.searchParams.has("code")) {
+        outcome = "renewed";
+      } else if (u.searchParams.get("error")) {
+        errorParam = u.searchParams.get("error");
+        outcome = errorParam;
+      } else if (finalPath.includes("login")) {
+        outcome = "login_page";
+      }
     } catch { finalPath = null; }
     lastPing = { at: startedAt, ok: r.ok, status: r.status, outcome, errorParam, finalPath, queryKeys, bytes: body.length, error: null };
-    await appendLog(r.ok ? "info" : "warn", "ping.result", { trigger, durationMs: Date.now() - startedAt, ok: r.ok, status: r.status, outcome, errorParam, finalPath, queryKeys, bytes: body.length });
+    await appendLog(r.ok ? "info" : "warn", "ping.result", { trigger, mode: state.mode, host: state.host, durationMs: Date.now() - startedAt, ok: r.ok, status: r.status, outcome, errorParam, finalPath, queryKeys, bytes: body.length });
   } catch (err) {
     const message = String(err && err.message ? err.message : err);
     lastPing = { at: startedAt, ok: false, status: null, outcome: "error", errorParam: null, finalPath: null, queryKeys: [], bytes: null, error: message };
-    await appendLog("error", "ping.error", { trigger, durationMs: Date.now() - startedAt, name: err && err.name ? err.name : null, message });
+    await appendLog("error", "ping.error", { trigger, mode: state.mode, host: state.host, durationMs: Date.now() - startedAt, name: err && err.name ? err.name : null, message });
   }
   await chrome.storage.local.set({ lastPing });
   return lastPing;
@@ -165,10 +288,11 @@ async function ping(trigger = "manual") {
 
 chrome.runtime.onInstalled.addListener(async () => {
   await appendLog("info", "install.start", {});
-  const s = await chrome.storage.local.get(["enabled", "intervalMinutes"]);
+  const stored = await chrome.storage.local.get(SETTING_KEYS);
   const init = {};
-  if (s.enabled === undefined) init.enabled = DEFAULTS.enabled;
-  if (s.intervalMinutes === undefined) init.intervalMinutes = DEFAULTS.intervalMinutes;
+  for (const key of Object.keys(DEFAULTS)) {
+    if (stored[key] === undefined) init[key] = DEFAULTS[key];
+  }
   if (Object.keys(init).length) await chrome.storage.local.set(init);
   await schedule("installed");
   await appendLog("info", "install.done", { initKeys: Object.keys(init) });
@@ -181,14 +305,26 @@ chrome.runtime.onStartup.addListener(async () => {
 
 chrome.alarms.onAlarm.addListener((alarm) => {
   appendLog("info", "alarm.fired", { name: alarm.name, scheduledTime: alarm.scheduledTime ?? null });
-  if (alarm.name === ALARM_NAME) ping("alarm");
+  if (alarm.name === DEADLINE_ALARM_NAME) {
+    stopAtDeadline("alarm");
+  } else if (alarm.name === ALARM_NAME) {
+    ping("alarm");
+  }
 });
 
 chrome.storage.onChanged.addListener((changes, area) => {
   const keys = Object.keys(changes);
   if (area !== "local" || keys.every((k) => k === "log")) return;
   appendLog("info", "storage.changed", { area, keys });
-  if ("enabled" in changes || "intervalMinutes" in changes) schedule("storage");
+  if ("enabled" in changes || "intervalMinutes" in changes || "stopAfterHours" in changes) {
+    if ("enabled" in changes || "stopAfterHours" in changes) {
+      chrome.storage.local.set({ startedAt: null, deadlineReachedAt: null }).then(() => schedule("storage"));
+      return;
+    }
+    schedule("storage");
+  } else if (keys.some((k) => ["host", "clientId", "mode", "authorizePath", "redirectUri", "scope"].includes(k))) {
+    schedule("storage");
+  }
 });
 
 chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
