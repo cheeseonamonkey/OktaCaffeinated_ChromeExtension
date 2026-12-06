@@ -96,3 +96,31 @@ fetch of `/app/UserHome`; popup toggles enable/interval, "Ping now",
 and stores `{at,status,finalPath,bytes,error}` as `lastPing`.
 Browser test: ping while signed in vs signed out (compare bytes),
 then idle past the usual timeout with pings on.
+
+## 6. Update — token dump analysis + silent authorize + verbose log (2026-12-06)
+
+Console dump (values NOT stored here; user pasted live tokens in chat —
+advised sign-out/revoke, never paste `localStorage` again): the Okta
+dashboard client (`okta.2b1959c8-...`, public SPA client) holds an ID
+token + access token with a 3600s lifetime and granted scopes WITHOUT
+`offline_access`; there is no refresh token in `okta-token-storage`.
+So there is no refresh-token grant to use for this client. The SDK
+renews by silent authorize against the IdP session instead.
+
+v0.3.0 therefore replaces the static page ping with a silent
+authorize: `GET /oauth2/v1/authorize?prompt=none&response_type=code`
++ PKCE (S256), scope `openid profile email`, redirect
+`/enduser/callback`. Outcome classification only — `renewed` (code
+present, value discarded, never stored), `login_required`, error
+param, or login page. Still depends on the IdP session being alive;
+if it idled out, silent auth fails — the log distinguishes these.
+
+Verbose logging: service worker mirrors every event to its console
+(Brave: `brave://extensions` -> Details -> service worker -> inspect)
+and to a 200-entry `log` ring buffer in `chrome.storage.local`,
+rendered as a tail in the popup. Events: install/startup, schedule
+start/created/disabled, alarm fired, storage changes, messages,
+ping start (redacted params), ping result (status/outcome/final
+path/query-key names/bytes/duration), ping errors. No codes, tokens,
+state, nonce, or PKCE values are logged. Guard: log-only storage
+changes are ignored by the reschedule handler to prevent a loop.

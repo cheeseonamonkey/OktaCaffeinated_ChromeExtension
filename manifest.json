@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "Okta Caffeinated",
-  "version": "0.2.0",
-  "description": "Periodically pings choicehotels.okta.com to try to reset the Okta idle-session timer.",
+  "version": "0.3.0",
+  "description": "Silent-auth keepalive for choicehotels.okta.com; verbose logging in popup.",
   "action": {
     "default_popup": "popup.html",
     "default_title": "Okta Caffeinated"

@@ -1,31 +1,53 @@
 # Okta Caffeinated
 
-Manifest V3 Chrome extension prototype: periodically pings
-`https://choicehotels.okta.com/app/UserHome` (cookies attached) to try
-to reset Okta's idle-session timer. It cannot extend Okta's absolute
-session lifetime or MFA lifetime — those are server policy. See
-`RESEARCH.md`.
+Manifest V3 Chrome extension prototype: every N minutes it performs a
+silent OIDC authorize (`prompt=none`) against choicehotels.okta.com
+(cookies attached; any returned code is discarded, never stored),
+trying to keep the IdP session from idling out. It cannot extend
+Okta's absolute session lifetime or MFA lifetime — server policy.
+Verbose redacted logging in the popup + service-worker console.
+See `RESEARCH.md` section 6 for why silent authorize, not a page
+ping or a refresh-token grant (this dashboard client has no
+refresh token: no `offline_access` scope was granted).
 
 ## Layout
 
 - `manifest.json` — MV3 manifest; `alarms`+`storage`, host permission for `choicehotels.okta.com` only
-- `background.js` — service worker: alarm ping, stores `lastPing` diagnostic
-- `popup.html` / `popup.js` / `popup.css` — enable/interval controls, Ping now, last-ping status
-- `RESEARCH.md` — Tavily research: idle vs absolute lifetime vs MFA lifetime, tenant probe
+- `background.js` — service worker: alarm silent-auth ping, `lastPing` + 200-entry verbose `log` ring buffer (redacted)
+- `popup.html` / `popup.js` / `popup.css` — enable/interval controls, Ping now, last-ping status, log tail + Clear log
+- `RESEARCH.md` — Tavily research + tenant probe + token-dump analysis
 
 ## Load unpacked
 
-1. Chrome -> `chrome://extensions` -> enable **Developer mode**.
-2. **Load unpacked** -> select this directory.
-3. Click the toolbar icon; toggle Enabled / interval, or press **Ping now**.
+1. Brave -> `brave://extensions` -> enable **Developer mode**.
+2. **Load unpacked** -> select this directory (the folder containing `manifest.json` — this repo root).
+3. After any code update, press the reload icon on the extension card.
+4. Click the toolbar icon; toggle Enabled / interval, or press **Ping now**.
 
 No build step, no dependencies, no icons yet.
 
 ## Browser test (the open question)
 
-1. Sign in to choicehotels.okta.com normally, open popup -> **Ping now**; note status/bytes.
-2. Sign out, **Ping now** again; compare (signed-out shell was 6,334 bytes in probe).
-3. Signed in, Enabled at 5 min: leave the browser idle past your usual timeout.
-   Still signed in = idle-reset works. Logged out at the same time = Okta does
-   not count the background fetch as activity (or the absolute cap hit); then
-   only an admin policy change (longer idle / MFA lifetime) helps.
+1. Sign in to choicehotels.okta.com, open popup -> **Ping now**.
+   Expect status `silent auth renewed` and log lines `ping.start` + `ping.result`.
+2. Sign out, **Ping now** again. Expect `login_required` or a login page.
+3. Signed in, Enabled at 5 min: leave idle past your usual timeout.
+   Still signed in afterwards = silent authorize counts as activity.
+   `login_required` at the usual time = it does not (or the absolute
+   cap hit); then only an admin policy change (longer idle / MFA
+   lifetime) helps.
+
+## Logs + safe console inspection
+
+- Popup: last 12 log lines live; ring buffer holds 200. **Clear log** wipes it.
+- Service worker console: `brave://extensions` -> Okta Caffeinated -> **service worker** -> inspect.
+- Log events (all redacted — no codes/tokens/state/nonce/PKCE values):
+  install/startup, schedule start/created/disabled, alarm fired,
+  storage changes, messages, ping start, ping result
+  (status/outcome/final path/query-key names/bytes/duration), ping errors.
+- On the Okta dashboard page, DevTools console — metadata only, prints
+  NO token values. Paste this, don't paste `localStorage` itself:
+
+```
+(()=>{try{const t=JSON.parse(localStorage.getItem('okta-token-storage')||'{}');const c=(t.accessToken&&t.accessToken.claims)||{};const d=(v)=>v?new Date(v*1000).toISOString():null;console.log({expiresAt:t.accessToken?d(t.accessToken.expiresAt):null,exp:d(c.exp),iat:d(c.iat),auth_time:d(c.auth_time),scopes:t.accessToken?t.accessToken.scopes:null,hasIdToken:!!t.idToken,hasAccessToken:!!t.accessToken,hasRefreshToken:!!t.refreshToken});}catch(e){console.log('no okta-token-storage',String(e));}})()
+```

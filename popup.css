@@ -31,3 +31,14 @@ button {
   color: #333;
   overflow-wrap: anywhere;
 }
+#log {
+  margin-top: 8px;
+  max-height: 180px;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: 11px;
+  line-height: 1.35;
+  background: #f5f5f5;
+  padding: 8px;
+}
