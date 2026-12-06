@@ -1,0 +1,11 @@
+# Chrome unpacked-extension profiles / packed output
+*.crx
+*.pem
+# OS / editors
+.DS_Store
+.idea/
+.vscode/
+# Secrets — never commit keys (see ~/setkeys.sh, Tavily etc.)
+.env
+.env.*
+!.env.example

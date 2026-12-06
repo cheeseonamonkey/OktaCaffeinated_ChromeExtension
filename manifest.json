@@ -1,0 +1,13 @@
+{
+  "manifest_version": 3,
+  "name": "Okta Caffeinated",
+  "version": "0.1.0",
+  "description": "Keeps an Okta session alive longer. Starter template — no behaviour yet.",
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "Okta Caffeinated"
+  },
+  "background": {
+    "service_worker": "background.js"
+  }
+}
