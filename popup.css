@@ -157,3 +157,7 @@ button { padding: 4px 8px; }
   #lastPing.error, .status.error, .level-error { color: #ff8d96; }
   .level-warn { color: #f1c36a; }
 }
+.footer { margin-top: 10px; font-size: 10px; text-align: right; }
+.footer a { color: #777; text-decoration: none; }
+.footer a:hover { text-decoration: underline; }
+@media (prefers-color-scheme: dark) { .footer a { color: #9aa0a6; } }

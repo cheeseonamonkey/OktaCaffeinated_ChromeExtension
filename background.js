@@ -1,4 +1,4 @@
-// Okta Caffeinated — MV3 service worker (v0.5.2).
+// Okta Caffeinated — MV3 service worker (v0.5.3).
 //
 // Attempts to keep an Okta IdP session active using silent authorization
 // or a dashboard fetch. Whether requests reset the idle timer depends
