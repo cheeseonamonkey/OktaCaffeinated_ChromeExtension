@@ -1,4 +1,4 @@
-// Okta Caffeinated — MV3 service worker (v0.5.0).
+// Okta Caffeinated — MV3 service worker (v0.5.1).
 //
 // Keeps an Okta IdP session from idling out by periodically performing
 // a silent OIDC authorize (prompt=none, default mode) or a dashboard
@@ -27,8 +27,8 @@
 //            the Log out button, login page, or deadline reached.
 //   active — deep-blue translucent rounded background, white cup and
 //            lowercase "okta": last ping renewed/fetched (signed in).
-//   red    — red cup: last ping failed (exception, login_required,
-//            OAuth error param).
+//   red    — red cup: last ping genuinely failed (fetch exception or
+//            an OAuth error other than login_required).
 //
 // Logging: mirrored to the service-worker console and a 200-entry
 // ring buffer in chrome.storage.local "log" (popup tail, errors in
@@ -93,7 +93,11 @@ function maskSecret(value) {
 }
 
 function isErrorPing(lastPing) {
-  return Boolean(lastPing && (lastPing.error || lastPing.outcome === "login_required" || lastPing.outcome === "error" || lastPing.errorParam));
+  // login_required is the expected "not signed in" answer (e.g. the
+  // browser was closed and the non-persistent session cookie is gone),
+  // not an error: it maps to the idle icon. Genuine failures are fetch
+  // exceptions and other OAuth error params (bad config, etc.).
+  return Boolean(lastPing && (lastPing.error || lastPing.outcome === "error" || (lastPing.errorParam && lastPing.errorParam !== "login_required")));
 }
 
 function iconVariantFor(lastPing) {
@@ -130,7 +134,7 @@ function normalizeHost(value) {
   h = h.replace(/^https?:\/\//, "").split("/")[0].replace(/\.+$/, "");
   if (!h) return DEFAULTS.host;
   if (!h.includes(".")) h = h + ".okta.com";
-  return /^[a-z0-9.-]+$/.test(h) ? h : DEFAULTS.host;
+  return /^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/.test(h) ? h : DEFAULTS.host;
 }
 
 function withDefault(value, fallback) {

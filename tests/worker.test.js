@@ -123,6 +123,7 @@ test("getState clamps numbers and normalizes host/mode/logout edge cases", async
     [{ host: "EXAMPLE" }, (s) => assert.strictEqual(s.host, "example.okta.com")],
     [{ host: "https://Foo.Okta.com/some/path" }, (s) => assert.strictEqual(s.host, "foo.okta.com")],
     [{ host: "bad host!" }, (s) => assert.strictEqual(s.host, "choicehotels.okta.com")],
+    [{ host: "-bad-.example.com" }, (s) => assert.strictEqual(s.host, "choicehotels.okta.com")],
     [{ mode: "bogus" }, (s) => assert.strictEqual(s.mode, "authorize")],
     [{ logoutPath: "login/signout" }, (s) => assert.strictEqual(s.logoutUrl, s.oktaOrigin + "/login/signout")],
     [{}, (s) => assert.strictEqual(s.logoutUrl, "https://choicehotels.okta.com/login/signout")],
@@ -179,7 +180,7 @@ test("dashboard mode fetches /app/UserHome and activates icon", async () => {
   assert.strictEqual(w.lastIcon128(), "icons/icon-active128.png");
 });
 
-test("fetch failure and login_required turn icon red; success restores active", async () => {
+test("fetch failure turns icon red, login_required stays idle, success restores active", async () => {
   const w = makeWorker({ seed: { enabled: true } });
   w.setBehavior(async () => { throw new TypeError("fetch failed (stub)"); });
   let resp = await w.msg({ type: "pingNow" });
@@ -194,7 +195,7 @@ test("fetch failure and login_required turn icon red; success restores active", 
   await w.flush();
   assert.strictEqual(resp.lastPing.outcome, "login_required");
   assert.strictEqual(resp.lastPing.errorParam, "login_required");
-  assert.strictEqual(w.lastIcon128(), "icons/icon-red128.png");
+  assert.strictEqual(w.lastIcon128(), "icons/icon-idle128.png");
   w.setBehavior(okBehavior);
   resp = await w.msg({ type: "pingNow" });
   await w.flush();

@@ -27,7 +27,7 @@ function normalizeHost(value) {
   h = h.replace(/^https?:\/\//, "").split("/")[0].replace(/\.+$/, "");
   if (!h) return "";
   if (!h.includes(".")) h = h + ".okta.com";
-  return /^[a-z0-9.-]+$/.test(h) && h.includes(".") ? h : "";
+  return /^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/.test(h) ? h : "";
 }
 
 function describeDeadline(state) {
@@ -53,7 +53,7 @@ function describeLastPing(lastPing) {
   if (lastPing.outcome === "signed_out") return `Last ping ${when}: logged out via Log out button.`;
   if (lastPing.outcome === "deadline_reached") return `Last ping ${when}: auto-stop deadline reached — pinging stopped.`;
   if (lastPing.outcome === "login_required") {
-    return `Last ping ${when}: session expired (login_required), HTTP ${lastPing.status}, path ${lastPing.finalPath}`;
+    return `Last ping ${when}: not signed in (login_required), HTTP ${lastPing.status}, path ${lastPing.finalPath}`;
   }
   if (lastPing.outcome === "fetched") {
     return `Last ping ${when}: dashboard fetched, HTTP ${lastPing.status}, ${lastPing.bytes} bytes, path ${lastPing.finalPath}`;
@@ -84,18 +84,19 @@ async function refresh() {
   const state = await chrome.runtime.sendMessage({ type: "getState" });
   if (!state) return;
   enabledEl.checked = state.enabled;
-  intervalEl.value = String(state.intervalMinutes);
-  hostEl.value = state.host;
-  clientIdEl.value = state.clientId;
-  modeEl.value = state.mode;
-  authorizePathEl.value = state.authorizePath;
+  const setField = (el, value) => { if (document.activeElement !== el) el.value = value; };
+  setField(intervalEl, String(state.intervalMinutes));
+  setField(hostEl, state.host);
+  setField(clientIdEl, state.clientId);
+  setField(modeEl, state.mode);
+  setField(authorizePathEl, state.authorizePath);
   redirectUriEl.value = state.redirectUri && state.redirectUri !== `${state.oktaOrigin}/enduser/callback` ? state.redirectUri : "";
-  scopeEl.value = state.scope;
-  logoutPathEl.value = state.logoutPath ?? "/login/signout";
-  stopAfterHoursEl.value = String(state.stopAfterHours);
+  setField(scopeEl, state.scope);
+  setField(logoutPathEl, state.logoutPath ?? "/login/signout");
+  setField(stopAfterHoursEl, String(state.stopAfterHours));
   deadlineEl.textContent = describeDeadline(state);
   lastPingEl.textContent = describeLastPing(state.lastPing);
-  lastPingEl.classList.toggle("error", Boolean(state.lastPing && (state.lastPing.error || state.lastPing.outcome === "login_required" || state.lastPing.outcome === "error")));
+  lastPingEl.classList.toggle("error", Boolean(state.lastPing && (state.lastPing.error || state.lastPing.outcome === "error" || (state.lastPing.errorParam && state.lastPing.errorParam !== "login_required"))));
   renderLog(state.log);
 }
 

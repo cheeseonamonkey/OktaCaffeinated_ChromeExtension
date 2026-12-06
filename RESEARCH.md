@@ -186,3 +186,18 @@ ping failed. Log out button opens `<host>/login/signout` (setting
 popup log font is 10px monospace.
 
 Cap addendum (v0.5.0): `stopAfterHours` maximum is 12h, clamped in the worker and popup (input max + save clamp) and covered by tests. Section 7 above records the earlier 720h cap.
+
+## 10. Final pass (v0.5.1)
+
+`login_required` reclassified: it is the expected not-signed-in
+answer (for example after the browser was closed and the
+non-persistent session cookie was discarded), so it now maps to
+the blank idle icon and neutral popup text. Red is reserved for
+fetch exceptions and OAuth errors other than `login_required`
+(e.g. bad client/redirect configuration). Popup `refresh()` no
+longer overwrites the field currently being edited (alarm-driven
+storage writes used to clobber in-progress typing). Host
+validation now requires well-formed labels (no leading/trailing
+hyphens). Dashboard mode still cannot distinguish the signed-out
+shell from the signed-in one, so authorize mode is the
+signed-in detector.

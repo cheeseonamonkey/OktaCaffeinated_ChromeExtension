@@ -6,11 +6,13 @@ Okta tenant host, trying to keep the IdP session from idling out.
 Any returned auth code is discarded, never stored. It cannot extend
 Okta's absolute session lifetime or MFA lifetime — server policy.
 Verbose redacted logging in the popup + service-worker console.
-See `RESEARCH.md` sections 6–9. Defaults target Choice Hotels
+See `RESEARCH.md` sections 6–10. Defaults target Choice Hotels
 (`choicehotels.okta.com`); all settings are editable in the popup.
 Toolbar icon states: faint/blank when signed out or idle, translucent
 deep-blue with white lowercase "okta" + cup when signed in/active,
-red cup when the last ping failed. No content scripts — the service
+red cup only when the last ping genuinely failed (fetch exception
+or a non-`login_required` OAuth error); `login_required` simply
+means not signed in and stays blank. No content scripts — the service
 worker sleeps between alarms, so idle memory cost is minimal.
 
 ## Settings (popup)
@@ -79,8 +81,13 @@ No build step, no dependencies. Icons are generated PNGs in `icons/`.
    Authorize mode: expect `silent auth renewed` and the blue "okta" icon.
    Dashboard mode: `dashboard fetched`.
 2. Sign out (or popup -> **Log out**), **Ping now** again.
-   Expect `login_required` (red log line, red last-ping text, red icon);
-   after the Log out button itself the icon goes blank.
+   Expect `login_required` — simply not signed in (e.g. the browser
+   was closed and the non-persistent session cookie is gone): blank
+   icon, neutral last-ping text. Only fetch exceptions and OAuth
+   errors other than `login_required` are red. After the Log out
+   button itself the icon also goes blank.
+   Note: dashboard mode cannot reliably distinguish the signed-out
+   shell, so use authorize mode for signed-in detection.
 3. Idle test: leave untouched past your usual timeout with keepalive on.
    Still signed in = counts as activity. Deadline test: set Stop after to
    a tiny value, save, watch for `deadline.started` -> `deadline.reached`
