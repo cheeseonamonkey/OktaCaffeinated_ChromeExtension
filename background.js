@@ -1,4 +1,4 @@
-// Okta Caffeinated — MV3 service worker (v0.4.0).
+// Okta Caffeinated — MV3 service worker (v0.4.2).
 //
 // Keeps an Okta IdP session from idling out by periodically performing
 // a silent OIDC authorize (prompt=none, default mode) or a dashboard
@@ -11,21 +11,26 @@
 // never stored. This cannot extend Okta's absolute session lifetime
 // or MFA lifetime (server policy). See RESEARCH.md.
 //
-// Auto-stop deadline: optional stopAfterHours window starting when
-// keepalive is (re)enabled/applied. At the deadline the extension
-// stops pinging (it does NOT actively log you out) and the session
-// then expires per Okta policy. 0 = no deadline.
+// Auto-stop deadline: stopAfterHours window (DEFAULT 3h, 0 = no
+// deadline) starting when keepalive is (re)enabled/applied. At the
+// deadline the extension stops pinging (it does NOT actively log you
+// out) and the session then expires per Okta policy.
 //
 // The default client_id is the Okta end-user dashboard's PUBLIC SPA
-// client id. It is not a secret; no tokens/codes are stored.
+// client id. It is not a secret and no tokens/codes are stored.
+//
+// Icon: normal coffee cup; switches to the red variant when the last
+// ping failed (exception, login_required, or an OAuth error param).
 //
 // Logging: mirrored to the service-worker console and a 200-entry
-// ring buffer in chrome.storage.local "log" (popup tail). Writes are
-// serialized through a promise queue. Log data is redacted: no codes,
-// tokens, state, nonce, or PKCE values.
+// ring buffer in chrome.storage.local "log" (popup tail, errors in
+// red). Writes are serialized through a promise queue. Log data is
+// redacted: no codes, tokens, state, nonce, or PKCE values.
 const ALARM_NAME = "okta-keepalive";
 const DEADLINE_ALARM_NAME = "okta-deadline";
 const MAX_LOG_ENTRIES = 200;
+const ICON_PATHS = { 16: "icons/icon16.png", 48: "icons/icon48.png", 128: "icons/icon128.png" };
+const ICON_PATHS_ERROR = { 16: "icons/icon-red16.png", 48: "icons/icon-red48.png", 128: "icons/icon-red128.png" };
 const DEFAULTS = {
   enabled: true,
   intervalMinutes: 5,
@@ -35,7 +40,7 @@ const DEFAULTS = {
   authorizePath: "/oauth2/v1/authorize",
   redirectUri: "",
   scope: "openid profile email",
-  stopAfterHours: 0,
+  stopAfterHours: 3,
   startedAt: null,
   deadlineReachedAt: null,
 };
@@ -69,6 +74,20 @@ function appendLog(level, event, data = null) {
   const entry = { at: Date.now(), level, event, data };
   logQueue = logQueue.then(() => writeLogEntry(entry), () => writeLogEntry(entry));
   return logQueue;
+}
+
+function isErrorPing(lastPing) {
+  return Boolean(lastPing && (lastPing.error || lastPing.outcome === "login_required" || lastPing.outcome === "error" || lastPing.errorParam));
+}
+
+async function updateActionIcon(lastPing) {
+  const variant = isErrorPing(lastPing) ? "red" : "normal";
+  try {
+    await chrome.action.setIcon({ path: variant === "red" ? ICON_PATHS_ERROR : ICON_PATHS });
+    await appendLog("info", "icon.set", { variant });
+  } catch (err) {
+    await appendLog("warn", "icon.set_failed", { message: String(err && err.message ? err.message : err) });
+  }
 }
 
 function clampInterval(value) {
@@ -283,24 +302,28 @@ async function ping(trigger = "manual") {
     await appendLog("error", "ping.error", { trigger, mode: state.mode, host: state.host, durationMs: Date.now() - startedAt, name: err && err.name ? err.name : null, message });
   }
   await chrome.storage.local.set({ lastPing });
+  await updateActionIcon(lastPing);
   return lastPing;
 }
 
-chrome.runtime.onInstalled.addListener(async () => {
-  await appendLog("info", "install.start", {});
+chrome.runtime.onInstalled.addListener(async (details) => {
+  await appendLog("info", "install.start", { reason: details ? details.reason : null, previousVersion: details ? details.previousVersion ?? null : null });
   const stored = await chrome.storage.local.get(SETTING_KEYS);
   const init = {};
   for (const key of Object.keys(DEFAULTS)) {
     if (stored[key] === undefined) init[key] = DEFAULTS[key];
   }
+  if (details && details.reason === "update" && stored.stopAfterHours === 0) init.stopAfterHours = 3;
   if (Object.keys(init).length) await chrome.storage.local.set(init);
   await schedule("installed");
+  await updateActionIcon((await getState()).lastPing);
   await appendLog("info", "install.done", { initKeys: Object.keys(init) });
 });
 
 chrome.runtime.onStartup.addListener(async () => {
   await appendLog("info", "startup", {});
   await schedule("startup");
+  await updateActionIcon((await getState()).lastPing);
 });
 
 chrome.alarms.onAlarm.addListener((alarm) => {

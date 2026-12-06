@@ -1,11 +1,21 @@
 {
   "manifest_version": 3,
   "name": "Okta Caffeinated",
-  "version": "0.4.0",
+  "version": "0.4.2",
   "description": "Configurable silent-auth keepalive for any Okta tenant; optional auto-stop deadline.",
+  "icons": {
+    "16": "icons/icon16.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  },
   "action": {
     "default_popup": "popup.html",
-    "default_title": "Okta Caffeinated"
+    "default_title": "Okta Caffeinated",
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "48": "icons/icon48.png",
+      "128": "icons/icon128.png"
+    }
   },
   "background": {
     "service_worker": "background.js"

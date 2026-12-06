@@ -7,57 +7,77 @@
   </head>
   <body>
     <main>
-      <h1>Okta Caffeinated</h1>
-      <label><input type="checkbox" id="enabled" /> Enabled</label>
-      <label>
-        Ping interval
-        <select id="interval">
-          <option value="1">1 min</option>
-          <option value="5" selected>5 min</option>
-          <option value="10">10 min</option>
-          <option value="15">15 min</option>
-          <option value="30">30 min</option>
-          <option value="60">60 min</option>
-        </select>
-      </label>
-      <label>
-        Okta host
-        <input type="text" id="host" placeholder="choicehotels.okta.com" spellcheck="false" />
-      </label>
-      <label>
-        Client ID (public)
-        <input type="text" id="clientId" spellcheck="false" />
-      </label>
-      <label>
-        Keepalive mode
-        <select id="mode">
-          <option value="authorize" selected>Silent authorize (prompt=none)</option>
-          <option value="dashboard">Dashboard page fetch</option>
-        </select>
-      </label>
-      <label>
-        Authorize path
-        <input type="text" id="authorizePath" spellcheck="false" />
-      </label>
-      <label>
-        Redirect URI (blank = auto)
-        <input type="text" id="redirectUri" spellcheck="false" />
-      </label>
-      <label>
-        Scope
-        <input type="text" id="scope" spellcheck="false" />
-      </label>
-      <label>
-        Stop after (hours, 0 = never)
-        <input type="number" id="stopAfterHours" min="0" max="720" step="0.5" />
-      </label>
-      <button id="saveSettings" type="button">Save settings</button>
-      <button id="pingNow" type="button">Ping now</button>
-      <p id="status" role="status"></p>
-      <p id="deadline"></p>
-      <p id="lastPing"></p>
-      <button id="clearLog" type="button">Clear log</button>
-      <pre id="log"></pre>
+      <h1>☕ Okta Caffeinated</h1>
+      <p id="status" class="status" role="status"></p>
+
+      <section>
+        <h2>Schedule</h2>
+        <label class="inline"><input type="checkbox" id="enabled" /> Enabled</label>
+        <label>
+          Ping interval
+          <select id="interval">
+            <option value="1">1 min</option>
+            <option value="5" selected>5 min</option>
+            <option value="10">10 min</option>
+            <option value="15">15 min</option>
+            <option value="30">30 min</option>
+            <option value="60">60 min</option>
+          </select>
+        </label>
+        <label>
+          Stop after (hours, 0 = never)
+          <input type="number" id="stopAfterHours" min="0" max="720" step="0.5" />
+        </label>
+        <p id="deadline"></p>
+        <div class="row">
+          <button id="pingNow" type="button">Ping now</button>
+          <button id="saveSettings" type="button">Save settings</button>
+        </div>
+      </section>
+
+      <section>
+        <h2>Tenant</h2>
+        <label>
+          Okta host
+          <input type="text" id="host" placeholder="choicehotels.okta.com" spellcheck="false" />
+        </label>
+        <label>
+          Client ID (public)
+          <input type="text" id="clientId" spellcheck="false" />
+        </label>
+      </section>
+
+      <details>
+        <summary>Endpoint</summary>
+        <label>
+          Keepalive mode
+          <select id="mode">
+            <option value="authorize" selected>Silent authorize (prompt=none)</option>
+            <option value="dashboard">Dashboard page fetch</option>
+          </select>
+        </label>
+        <label>
+          Authorize path
+          <input type="text" id="authorizePath" spellcheck="false" />
+        </label>
+        <label>
+          Redirect URI (blank = auto)
+          <input type="text" id="redirectUri" spellcheck="false" />
+        </label>
+        <label>
+          Scope
+          <input type="text" id="scope" spellcheck="false" />
+        </label>
+      </details>
+
+      <section>
+        <h2>Log</h2>
+        <p id="lastPing"></p>
+        <pre id="log"></pre>
+        <div class="row">
+          <button id="clearLog" type="button">Clear log</button>
+        </div>
+      </section>
     </main>
     <script src="popup.js"></script>
   </body>

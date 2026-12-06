@@ -15,6 +15,11 @@ const lastPingEl = document.getElementById("lastPing");
 const logEl = document.getElementById("log");
 const clearLogButton = document.getElementById("clearLog");
 
+function setStatus(text, isError = false) {
+  statusEl.textContent = text;
+  statusEl.classList.toggle("error", Boolean(isError));
+}
+
 function normalizeHost(value) {
   let h = String(value ?? "").trim().toLowerCase();
   h = h.replace(/^https?:\/\//, "").split("/")[0].replace(/\.+$/, "");
@@ -56,16 +61,20 @@ function describeLastPing(lastPing) {
   return `Last ping ${when}: outcome ${lastPing.errorParam || lastPing.outcome || "unknown"}, HTTP ${lastPing.status}, ${lastPing.bytes} bytes, path ${lastPing.finalPath}`;
 }
 
-function describeLog(log) {
-  if (!log || !log.length) return "No log yet.";
-  return log
-    .slice(-12)
-    .map((entry) => {
-      const when = new Date(entry.at).toLocaleTimeString();
-      const data = entry.data ? ` ${JSON.stringify(entry.data)}` : "";
-      return `${when} ${entry.level} ${entry.event}${data}`;
-    })
-    .join("\n");
+function renderLog(log) {
+  logEl.replaceChildren();
+  if (!log || !log.length) {
+    logEl.textContent = "No log yet.";
+    return;
+  }
+  for (const entry of log.slice(-12)) {
+    const when = new Date(entry.at).toLocaleTimeString();
+    const data = entry.data ? " " + JSON.stringify(entry.data) : "";
+    const span = document.createElement("span");
+    span.className = entry.level === "error" ? "level-error" : entry.level === "warn" ? "level-warn" : "";
+    span.textContent = when + " " + entry.level + " " + entry.event + data;
+    logEl.append(span, document.createTextNode("\n"));
+  }
 }
 
 async function refresh() {
@@ -82,20 +91,21 @@ async function refresh() {
   stopAfterHoursEl.value = String(state.stopAfterHours);
   deadlineEl.textContent = describeDeadline(state);
   lastPingEl.textContent = describeLastPing(state.lastPing);
-  logEl.textContent = describeLog(state.log);
+  lastPingEl.classList.toggle("error", Boolean(state.lastPing && (state.lastPing.error || state.lastPing.outcome === "login_required" || state.lastPing.outcome === "error")));
+  renderLog(state.log);
 }
 
 saveButton.addEventListener("click", async () => {
   const host = normalizeHost(hostEl.value);
   if (!host) {
-    statusEl.textContent = "Invalid Okta host (use choicehotels or choicehotels.okta.com).";
+    setStatus("Invalid Okta host (use choicehotels or choicehotels.okta.com).", true);
     return;
   }
   saveButton.disabled = true;
   try {
     const granted = await chrome.permissions.request({ origins: [`https://${host}/*`] });
     if (!granted) {
-      statusEl.textContent = `Permission denied for https://${host}/* — settings not saved.`;
+      setStatus(`Permission denied for https://${host}/* — settings not saved.`, true);
       return;
     }
     const stopAfterHours = Math.min(720, Math.max(0, Number(stopAfterHoursEl.value) || 0));
@@ -112,10 +122,10 @@ saveButton.addEventListener("click", async () => {
       startedAt: null,
       deadlineReachedAt: null,
     });
-    statusEl.textContent = `Saved for ${host}.`;
+    setStatus(`Saved for ${host}.`);
     await refresh();
   } catch (err) {
-    statusEl.textContent = `Save failed: ${err && err.message ? err.message : err}`;
+    setStatus(`Save failed: ${err && err.message ? err.message : err}`, true);
   } finally {
     saveButton.disabled = false;
   }
@@ -123,7 +133,7 @@ saveButton.addEventListener("click", async () => {
 
 enabledEl.addEventListener("change", () => {
   chrome.storage.local.set({ enabled: enabledEl.checked, startedAt: null, deadlineReachedAt: null });
-  statusEl.textContent = enabledEl.checked ? "Enabled." : "Disabled.";
+  setStatus(enabledEl.checked ? "Enabled." : "Disabled.");
 });
 
 intervalEl.addEventListener("change", () => {
@@ -137,13 +147,14 @@ clearLogButton.addEventListener("click", async () => {
 
 pingButton.addEventListener("click", async () => {
   pingButton.disabled = true;
-  statusEl.textContent = "Pinging...";
+  setStatus("Pinging...");
   try {
     const state = await chrome.runtime.sendMessage({ type: "pingNow" });
     const outcome = state && state.lastPing ? state.lastPing.outcome : null;
-    statusEl.textContent = outcome === "renewed" || outcome === "fetched" ? `Ping done: ${outcome}.` : `Ping done: outcome ${outcome || "unknown"} - see log.`;
+    const okOutcome = outcome === "renewed" || outcome === "fetched";
+    setStatus(okOutcome ? "Ping done: " + outcome + "." : "Ping done: outcome " + (outcome || "unknown") + " - see log.", !okOutcome);
   } catch (err) {
-    statusEl.textContent = `Ping failed: ${err && err.message ? err.message : err}`;
+    setStatus(`Ping failed: ${err && err.message ? err.message : err}`, true);
   } finally {
     pingButton.disabled = false;
     await refresh();

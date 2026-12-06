@@ -1,19 +1,54 @@
 body {
-  min-width: 300px;
+  width: 320px;
   margin: 0;
-  padding: 12px;
-  font: 14px system-ui, sans-serif;
+  padding: 14px;
+  font: 13px/1.45 system-ui, sans-serif;
+  color: #1a1a1a;
+  background: #fff;
 }
 h1 {
-  margin: 0 0 10px;
-  font-size: 16px;
+  margin: 0 0 2px;
+  font-size: 15px;
+  font-weight: 600;
+}
+h2 {
+  margin: 0 0 8px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: #666;
 }
 p {
   margin: 0;
 }
+p:empty {
+  display: none;
+}
+section,
+details {
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid #e3e3e3;
+}
+details summary {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: #666;
+  cursor: pointer;
+}
+details label:first-of-type {
+  margin-top: 10px;
+}
 label {
   display: block;
-  margin: 8px 0;
+  margin: 0 0 10px;
+  color: #333;
+}
+label.inline {
+  margin-bottom: 8px;
 }
 label input[type="text"],
 label input[type="number"],
@@ -22,30 +57,77 @@ label select {
   width: 100%;
   box-sizing: border-box;
   margin-top: 3px;
-  padding: 4px 6px;
+  padding: 5px 7px;
+  font: inherit;
+  color: inherit;
+  background: #fff;
+  border: 1px solid #c9c9c9;
+  border-radius: 4px;
 }
 label input[type="checkbox"] {
   margin-right: 6px;
 }
-button {
-  margin: 8px 6px 0 0;
-  padding: 6px 12px;
+.row {
+  display: flex;
+  gap: 6px;
+  margin-top: 10px;
 }
-#status,
+button {
+  padding: 5px 10px;
+  font: inherit;
+  color: inherit;
+  background: #f7f7f7;
+  border: 1px solid #bbb;
+  border-radius: 4px;
+  cursor: pointer;
+}
+button:hover {
+  background: #eee;
+}
+button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+#pingNow {
+  background: #1a1a1a;
+  border-color: #1a1a1a;
+  color: #fff;
+}
+#pingNow:hover {
+  background: #333;
+}
+.status {
+  margin-top: 2px;
+  color: #444;
+}
 #deadline,
 #lastPing {
-  margin-top: 8px;
-  color: #333;
+  color: #444;
   overflow-wrap: anywhere;
 }
+#deadline {
+  margin-top: 2px;
+}
 #log {
-  margin-top: 8px;
-  max-height: 180px;
+  margin: 8px 0 0;
+  max-height: 170px;
   overflow: auto;
+  padding: 8px;
+  font: 10.5px/1.4 ui-monospace, monospace;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-  font-size: 11px;
-  line-height: 1.35;
-  background: #f5f5f5;
-  padding: 8px;
+  color: #333;
+  background: #f6f6f6;
+  border: 1px solid #e0e0e0;
+  border-radius: 4px;
+}
+#lastPing.error,
+.status.error {
+  color: #b00020;
+}
+.level-error {
+  color: #b00020;
+}
+.level-warn {
+  color: #8a5a00;
 }

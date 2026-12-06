@@ -149,3 +149,17 @@ fires at `startedAt + hours`; at that point both alarms are cleared,
 NOT actively log you out (no `end_session` call) — it simply stops
 pinging so the session expires per Okta policy, e.g. set 8 for a
 workday. Manual Ping now remains an explicit one-off after that.
+
+## 8. Update — UI grouping, icons, red errors, 3h default stop (v0.4.2)
+
+Popup reorganised into Schedule / Tenant / Endpoint (native
+`<details>`, no JS) / Log sections with minimal neutral styling;
+all element IDs unchanged. Coffee-cup toolbar/manifest icons
+(pixel-drawn PNGs in `icons/`, normal + red variants); the action
+icon switches to red when the last ping errored (`error`,
+`login_required`, or an OAuth error param) and back on success
+(`icon.set` logged). Popup log renders per-entry spans: errors in
+red, warnings amber; failed last-ping/status text is red too.
+Default `stopAfterHours` is now 3 (was 0); existing installs stored
+at 0 are migrated to 3 once on update. Still no forced logout at
+the deadline — pinging stops and Okta expiry follows.
