@@ -14,8 +14,8 @@
 // Logging: every event is mirrored to console (service-worker inspector
 // at brave://extensions) and appended to a 200-entry ring buffer in
 // chrome.storage.local under "log" (shown at the bottom of the popup).
-// Log data is redacted: no codes, tokens, state, nonce, or PKCE values;
-// only parameter names and outcome fields.
+// Writes are serialized through a promise queue. Log data is redacted:
+// no codes, tokens, state, nonce, or PKCE values.
 const OKTA_ORIGIN = "https://choicehotels.okta.com";
 const CLIENT_ID = "okta.2b1959c8-bcc0-56eb-a589-cfcfb7422f26";
 const REDIRECT_URI = "https://choicehotels.okta.com/enduser/callback";
@@ -23,30 +23,36 @@ const ALARM_NAME = "okta-keepalive";
 const DEFAULTS = { enabled: true, intervalMinutes: 5 };
 const MAX_LOG_ENTRIES = 200;
 
-async function appendLog(level, event, data = null) {
-  const entry = { at: Date.now(), level, event, data };
-  const line = `[${new Date(entry.at).toISOString()}] [OktaCaffeinated] ${level} ${event}`;
-  if (level === "error") {
-    console.error(line, data ?? "");
-  } else if (level === "warn") {
-    console.warn(line, data ?? "");
+let logQueue = Promise.resolve();
+
+async function writeLogEntry(entry) {
+  const line = "[" + new Date(entry.at).toISOString() + "] [OktaCaffeinated] " + entry.level + " " + entry.event;
+  if (entry.level === "error") {
+    console.error(line, entry.data ?? "");
+  } else if (entry.level === "warn") {
+    console.warn(line, entry.data ?? "");
   } else {
-    console.log(line, data ?? "");
+    console.log(line, entry.data ?? "");
   }
   try {
     const stored = await chrome.storage.local.get("log");
     const log = [...(stored.log ?? []), entry].slice(-MAX_LOG_ENTRIES);
     await chrome.storage.local.set({ log });
   } catch (err) {
-    console.error(`[${new Date().toISOString()}] [OktaCaffeinated] error log.write_failed`, err);
+    console.error("[" + new Date().toISOString() + "] [OktaCaffeinated] error log.write_failed", err);
   }
-  return entry;
+}
+
+function appendLog(level, event, data = null) {
+  const entry = { at: Date.now(), level, event, data };
+  logQueue = logQueue.then(() => writeLogEntry(entry), () => writeLogEntry(entry));
+  return logQueue;
 }
 
 function clampInterval(value) {
   const n = Number.parseInt(value, 10);
   if (!Number.isFinite(n)) return DEFAULTS.intervalMinutes;
-  return Math.min(10080, Math.max(1, n)); // 1 min .. 7 days
+  return Math.min(10080, Math.max(1, n));
 }
 
 function base64Url(bytes) {
